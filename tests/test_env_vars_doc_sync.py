@@ -18,6 +18,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import yaml
+
 from devclaw import credentials
 
 _REPO = Path(__file__).resolve().parents[1]
@@ -38,6 +40,9 @@ _ENGINE = _REPO / "devclaw" / "engine" / "claude.py"
 # the launcher).
 _GIT_IDENTITY = _REPO / "devclaw" / "git_identity.py"
 _WORKSPACE = _REPO / "devclaw" / "engine" / "workspace.py"
+# Intake's switch was read, documented and inert in production until #1078
+# because the scan stopped at the engine.
+_INTAKE = _REPO / "devclaw" / "intake.py"
 _CONFIG = _REPO / "devclaw" / "config.py"
 #: a `_config.<NAME>` reference in the engine
 _CFG_REF_RE = re.compile(r"_config\.([A-Za-z_]+)")
@@ -80,14 +85,14 @@ def test_every_documented_var_is_read():
 
 
 def _engine_env_vars() -> set[str]:
-    """Every ``DEVCLAW_*`` var the ENGINE acts on.
+    """Every ``DEVCLAW_*`` var the ENGINE (and intake) acts on.
 
     Resolved structurally rather than from a hand-kept list: collect the
     ``_config.<NAME>`` references in ``engine/claude.py``, then map each
     back to the env var its binding in ``config.py`` reads. A new engine dial
     is therefore covered the moment the engine reads it — no list to remember.
     """
-    src = "".join(p.read_text(encoding="utf-8") for p in (_ENGINE, _GIT_IDENTITY, _WORKSPACE))
+    src = "".join(p.read_text(encoding="utf-8") for p in (_ENGINE, _GIT_IDENTITY, _WORKSPACE, _INTAKE))
     names = set(_CFG_REF_RE.findall(src))
     config_src = _CONFIG.read_text(encoding="utf-8")
     found: set[str] = set()
@@ -122,15 +127,16 @@ def test_every_engine_dial_reaches_the_deployed_container():
     file itself for ``DEVCLAW_MAX_CONCURRENT`` — and was fixed for that one var
     only. ``DEVCLAW_EXEC_MODEL`` (documented as "the token/quota bulk") was
     among five that stayed inert, so the deployed worker could not be moved off
-    the default model at all. This pins the CLASS: any var the engine reads.
+    the default model at all. This pins the CLASS: any var the engine or
+    intake reads.
     """
-    compose = _COMPOSE.read_text(encoding="utf-8")
-    forwarded = set(re.findall(r"^\s{6}(DEVCLAW_[A-Z_]+):", compose, re.MULTILINE))
+    compose = yaml.safe_load(_COMPOSE.read_text(encoding="utf-8"))
+    forwarded = set(compose["services"]["devclaw-mcp"]["environment"])
     dials = _engine_env_vars()
     assert dials, "structural scan found no engine dials — the regex rotted"
     missing = sorted(dials - forwarded)
     assert not missing, (
-        "these engine dials are read by engine/claude.py but NOT forwarded "
+        "these dials are read by the engine or intake but NOT forwarded "
         f"by deploy/docker-compose.devclaw.yml, so setting them on the deployed "
         f"instance silently does nothing: {missing}"
     )
