@@ -90,6 +90,15 @@ def goal_notify_url() -> str:
     return os.environ.get(_credentials.NOTIFY_URL.var, "")
 
 
+def autonomous_intake() -> bool:
+    """Issue intake (#1075): pick up open ``ready`` issues as goals. Off by default."""
+    return os.environ.get("DEVCLAW_AUTONOMOUS_INTAKE", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def intake_per_project() -> int:
+    return int(os.environ.get("DEVCLAW_INTAKE_PER_PROJECT", "2"))
+
+
 def goal_tick_seconds() -> int:
     return int(os.environ.get("DEVCLAW_GOAL_TICK_SECONDS", "900"))
 
