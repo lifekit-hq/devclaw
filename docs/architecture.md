@@ -39,7 +39,9 @@ drives the tools; the console reads the same state over HTTP.
 
 The import order is declared in `pyproject.toml` (`[tool.importlinter]`) and
 `lint-imports` fails a new upward edge. Only the goal layer reads GitHub as
-state.
+state, except `devclaw/intake.py` (above the goal layer), which reads the open
+`ready` issues of registered projects read-only and creates goals only through
+`GoalService.create_goal`.
 
 ### The tick rule
 
@@ -359,5 +361,6 @@ devclaw/skills/      the worker-kind instructions the engine prepends (_common.m
 devclaw/state_store/ core.py · schema.py · rows.py · control.py · events.py · goals.py · preferences.py
 devclaw/loom/        limits.py · untrusted.py
 devclaw/credentials.py · probes.py · config.py · project_registry.py · doctor/ · cli.py · envelopes.py (read-only `devclaw tasks --json` export of open goals and tasks, #1061)
+                     · intake.py (autonomous issue intake before each goal sweep, off unless `DEVCLAW_AUTONOMOUS_INTAKE`, #1075)
 frontend/            the console: an Angular PWA on @lifekit-hq/ui, built into devclaw/server/console_dist and served at /console
 ```

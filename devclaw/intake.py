@@ -1,0 +1,133 @@
+"""Autonomous issue intake (#1075): open ``ready`` issues of active registered
+projects become goals, before every goal-layer sweep.
+
+Deterministic, no judgment: one GitHub search per project; an issue is picked
+only with a ``## Done when`` section, no open blocker and no goal holding it;
+the goal id ``auto-<project>-<n>`` makes a second goal impossible across
+restarts and instances. Every pick and skip is an event under task id
+``intake`` (``get_events("intake")``). Off unless ``DEVCLAW_AUTONOMOUS_INTAKE``.
+"""
+
+from __future__ import annotations
+
+import json
+from itertools import zip_longest
+
+from . import config as _config
+from .dispatch_gate import operator_block
+from .goal import github as _gh
+from .goal.service import GoalService
+from .state_store import _now_ms
+
+INTAKE_TASK_ID = "intake"
+
+
+async def search_ready(repo_url: str) -> list[dict]:
+    """Open ``ready`` issues, lowest number first. ``blocked`` is the open
+    blocker count, ``None`` when GitHub gave none. Raises when the search fails."""
+    slug = _gh.owner_repo(repo_url)
+    if not slug:
+        raise ValueError(f"not a GitHub repo url: {repo_url!r}")
+    q = f"repo:{slug} is:issue is:open label:{_gh.READY_LABEL}"
+    rc, out = await _gh.gh("api", "-X", "GET", "search/issues", "-f", f"q={q}", "-f", "per_page=100")
+    data = _gh._parse_json(rc, out)
+    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+        raise RuntimeError(f"gh search rc={rc}: {(out or '').strip()[:200]}")
+    issues = [{"number": i["number"], "body": i.get("body"),
+               "blocked": (i.get("issue_dependencies_summary") or {}).get("blocked_by")}
+              for i in data["items"]]
+    return sorted(issues, key=lambda i: i["number"])
+
+
+def goal_id_for(project_id: str, number: int) -> str:
+    return f"auto-{project_id}-{number}"
+
+
+async def run_intake(service: GoalService, registry, store, *, search=search_ready,
+                     post_comment=_gh.post_comment) -> list[str]:
+    """One intake pass; returns the ids of the goals it created."""
+    if not _config.autonomous_intake() or registry is None:
+        return []
+
+    def event(kind: str, **payload: object) -> None:
+        store.append_event(task_id=INTAKE_TASK_ID, type=f"intake.{kind}", source="intake",
+                           payload_json=json.dumps(payload))
+
+    blocked, why = operator_block(store.operator_hold(), store.get_run_schedule(), _now_ms())
+    if blocked:
+        event("skipped", reason=f"run window: {why or 'closed'}")
+        return []
+    cap = store.max_concurrent() or _config.GLOBAL_MAX_CONCURRENT
+    if store.count_running() >= cap:
+        event("skipped", reason=f"max concurrent {cap} reached")
+        return []
+    open_goals = store.list_goals(open_only=True)
+    held = {(g.repo_url, n) for g in open_goals for n in g.issues}
+    per_project = _config.intake_per_project()
+    queues: list[list[tuple]] = []
+    for p in sorted(registry.list(status="active"), key=lambda p: p.id):
+        if not p.repo_url:
+            continue
+        if not p.workspace_dir:
+            event("skipped", project=p.id, reason="no workspace_dir")
+            continue
+        try:
+            issues = await search(p.repo_url)
+        except Exception as exc:  # noqa: BLE001 — one project's failure never stops the pass
+            event("skipped", project=p.id, reason=f"search failed: {str(exc)[:200]}")
+            continue
+        mine = sum(1 for g in open_goals if g.project_id == p.id and g.id.startswith(f"auto-{p.id}-"))
+        picks: list[tuple] = []
+        for issue in issues:
+            n, reason = int(issue["number"]), ""
+            if (p.repo_url, n) in held:
+                reason = "held by a goal"
+            elif not _gh.extract_acceptance(str(issue.get("body") or "")):
+                reason = "no ## Done when section"
+            elif issue.get("blocked") is None:
+                reason = "blocker state unknown"
+            elif issue["blocked"]:
+                reason = "blocked by an open issue"
+            elif mine + len(picks) >= per_project:
+                reason = f"per-project cap {per_project} reached"
+            if reason:
+                event("skipped", project=p.id, issue=n, reason=reason)
+            else:
+                picks.append((p, n))
+        queues.append(picks)
+    created: list[str] = []
+    for p, n in (pick for row in zip_longest(*queues) for pick in row if pick):
+        gid = goal_id_for(p.id, n)
+        try:
+            await service.create_goal(gid, project_id=p.id, workspace_dir=p.workspace_dir,
+                                      repo_url=p.repo_url, issues=[n])
+        except Exception as exc:  # noqa: BLE001 — one refusal never stops the pass
+            event("skipped", project=p.id, issue=n, reason=str(exc)[:200])
+            continue
+        created.append(gid)
+        event("created", project=p.id, issue=n, goal=gid)
+        await post_comment(p.repo_url, n, f"{_gh.marker('intake', goal=gid)}\n"
+                                          f"devclaw picked up #{n} as goal `{gid}` (autonomous intake).")
+    return created
+
+
+class IntakeGoalService(GoalService):
+    """The goal service with intake run before each sweep. Intake failures
+    never stop the sweep."""
+
+    def __init__(self, *args, intake_search=search_ready, intake_post=_gh.post_comment, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self._intake_search = intake_search
+        self._intake_post = intake_post
+
+    async def tick_all(self) -> dict[str, str]:
+        try:
+            await run_intake(self, self._registry, self._store,
+                             search=self._intake_search, post_comment=self._intake_post)
+        except Exception as exc:  # noqa: BLE001
+            import sys
+            sys.stderr.write(f"intake: pass crashed: {exc!r}\n")
+        return await super().tick_all()
+
+
+__all__ = ["IntakeGoalService", "run_intake", "search_ready", "goal_id_for"]

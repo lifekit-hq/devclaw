@@ -16,7 +16,7 @@ from fastmcp import FastMCP  # noqa: E402
 
 from .. import __version__  # noqa: E402
 from .. import config as _config  # noqa: E402
-from ..goal.service import GoalService  # noqa: E402
+from ..intake import IntakeGoalService  # noqa: E402
 from ..project_registry import ProjectRegistry  # noqa: E402
 from ..state_store import StateStore  # noqa: E402
 from ..task_queue import TaskQueue  # noqa: E402
@@ -40,6 +40,6 @@ else:
     queue = TaskQueue(store)
 
 registry = ProjectRegistry(DB_PATH)
-goals = GoalService(queue, store, project_registry=registry)
+goals = IntakeGoalService(queue, store, project_registry=registry)
 
 mcp: FastMCP = FastMCP(SERVER_NAME, version=__version__)

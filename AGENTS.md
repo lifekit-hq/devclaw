@@ -65,7 +65,9 @@ action a change adds is a defect. The checklist is `.claude/rules/north-star.md`
 
 The import order is a declared fact: `[tool.importlinter]` in `pyproject.toml`
 states it and `lint-imports` fails a new upward edge in CI. Only the goal layer
-reads GitHub as state.
+reads GitHub as state, with one sanctioned exception: `devclaw/intake.py`
+(above the goal layer) reads the open `ready` issues of registered projects,
+read-only, and creates goals only through `GoalService.create_goal`.
 
 ## Load-bearing invariants — DO NOT VIOLATE
 
