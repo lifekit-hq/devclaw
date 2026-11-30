@@ -39,7 +39,9 @@ drives the tools; the console reads the same state over HTTP.
 
 The import order is declared in `pyproject.toml` (`[tool.importlinter]`) and
 `lint-imports` fails a new upward edge. Only the goal layer reads GitHub as
-state.
+state, except `devclaw/intake.py` (above the goal layer), which reads the open
+`ready` issues of registered projects read-only and creates goals only through
+`GoalService.create_goal`.
 
 ### The tick rule
 

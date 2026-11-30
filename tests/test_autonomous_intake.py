@@ -9,7 +9,7 @@ import pytest
 
 from devclaw.goal import github as gh
 from devclaw.goal.world import WorldReader
-from devclaw.intake import IntakeGoalService, run_intake
+from devclaw.intake import IntakeGoalService, run_intake, search_ready
 from devclaw.project_registry import ProjectRegistry
 from devclaw.state_store import StateStore
 from devclaw.task_queue import TaskQueue
@@ -97,6 +97,9 @@ async def test_intake_skips_no_contract_blocked_and_held_then_picks_unblocked(en
 async def test_intake_holds_the_per_project_cap_and_lowest_number_first(env, monkeypatch):
     store, registry, make = env
     fake, svc = make({n: {"body": DONE, "blocked": 0} for n in (9, 4, 6)})
+    for n in (1, 2):  # another project whose id shares the "auto-p-" prefix
+        store.create_goal(id=f"auto-p-x-{n}", project_id="p-x", workspace_dir="/w",
+                          repo_url="https://github.com/o/x", objective="", issues=[n], branch=f"goal/x{n}")
     assert await _intake(svc, store, registry, fake) == ["auto-p-4", "auto-p-6"]
     assert await _intake(svc, store, registry, fake) == []
     monkeypatch.setenv("DEVCLAW_INTAKE_PER_PROJECT", "3")
@@ -124,3 +127,52 @@ async def test_intake_creates_nothing_when_switched_off_or_outside_the_window(en
     assert await _intake(svc, store, registry, fake) == []
     assert store.list_goals() == []
     assert any("run window" in p["reason"] for _, p in _events(store))
+
+
+def _item(n, body, summary="absent"):
+    """One ``search/issues`` item as the GitHub REST API returns it."""
+    item = {"number": n, "title": f"t{n}", "state": "open", "body": body,
+            "labels": [{"name": "ready"}], "pull_request": None}
+    if summary != "absent":
+        item["issue_dependencies_summary"] = summary
+    return item
+
+
+@pytest.mark.asyncio
+async def test_intake_fails_closed_on_the_real_search_payload(env, monkeypatch):
+    store, registry, make = env
+    fake, svc = make({3: {"body": DONE, "blocked": 0}})
+    payload = {"total_count": 4, "incomplete_results": False, "items": [
+        _item(5, DONE, {"blocked_by": 1, "blocking": 0, "total_blocked_by": 1, "total_blocking": 0}),
+        _item(3, DONE, {"blocked_by": 0, "blocking": 0, "total_blocked_by": 1, "total_blocking": 0}),
+        _item(4, DONE),
+        _item(6, DONE, None),
+    ]}
+    calls = []
+
+    async def fake_gh(*args, cwd=None):
+        calls.append(args)
+        return 0, json.dumps(payload)
+
+    monkeypatch.setattr(gh, "gh", fake_gh)
+    assert await run_intake(svc, registry, store, search=search_ready, post_comment=fake.post) == ["auto-p-3"]
+    assert any("q=repo:o/r is:issue is:open label:ready" in a for a in calls[0])
+    reasons = {p.get("issue"): p["reason"] for t, p in _events(store) if t == "intake.skipped"}
+    assert reasons == {5: "blocked by an open issue", 4: "blocker state unknown", 6: "blocker state unknown"}
+
+
+@pytest.mark.asyncio
+async def test_intake_records_a_failed_search_and_a_project_without_workspace(env, monkeypatch):
+    store, registry, make = env
+    registry.create(id="nows", name="nows", repo_url="https://github.com/o/n")
+    fake, svc = make({})
+
+    async def failing_gh(*args, cwd=None):
+        return 1, "HTTP 403: API rate limit exceeded"
+
+    monkeypatch.setattr(gh, "gh", failing_gh)
+    assert await run_intake(svc, registry, store, search=search_ready, post_comment=fake.post) == []
+    skipped = [p for t, p in _events(store) if t == "intake.skipped"]
+    assert {"project": "nows", "reason": "no workspace_dir"} in skipped
+    assert any(p.get("project") == "p" and p["reason"].startswith("search failed:")
+               and "rate limit" in p["reason"] for p in skipped)

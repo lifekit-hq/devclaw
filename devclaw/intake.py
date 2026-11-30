@@ -23,17 +23,20 @@ INTAKE_TASK_ID = "intake"
 
 
 async def search_ready(repo_url: str) -> list[dict]:
-    """Open ``ready`` issues, lowest number first; ``blocked`` counts open blockers."""
+    """Open ``ready`` issues, lowest number first. ``blocked`` is the open
+    blocker count, ``None`` when GitHub gave none. Raises when the search fails."""
     slug = _gh.owner_repo(repo_url)
     if not slug:
-        return []
+        raise ValueError(f"not a GitHub repo url: {repo_url!r}")
     q = f"repo:{slug} is:issue is:open label:{_gh.READY_LABEL}"
-    rc, out = await _gh.gh(
-        "api", "-X", "GET", "search/issues", "-f", f"q={q}", "-f", "per_page=100", "--jq",
-        "[.items[] | {number, body, blocked: (.issue_dependencies_summary.blocked_by // 0)}]",
-    )
+    rc, out = await _gh.gh("api", "-X", "GET", "search/issues", "-f", f"q={q}", "-f", "per_page=100")
     data = _gh._parse_json(rc, out)
-    return sorted(data, key=lambda i: i["number"]) if isinstance(data, list) else []
+    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+        raise RuntimeError(f"gh search rc={rc}: {(out or '').strip()[:200]}")
+    issues = [{"number": i["number"], "body": i.get("body"),
+               "blocked": (i.get("issue_dependencies_summary") or {}).get("blocked_by")}
+              for i in data["items"]]
+    return sorted(issues, key=lambda i: i["number"])
 
 
 def goal_id_for(project_id: str, number: int) -> str:
@@ -63,17 +66,27 @@ async def run_intake(service: GoalService, registry, store, *, search=search_rea
     per_project = _config.intake_per_project()
     queues: list[list[tuple]] = []
     for p in sorted(registry.list(status="active"), key=lambda p: p.id):
-        if not p.repo_url or not p.workspace_dir:
+        if not p.repo_url:
             continue
-        mine = sum(1 for g in open_goals if g.id.startswith(f"auto-{p.id}-"))
+        if not p.workspace_dir:
+            event("skipped", project=p.id, reason="no workspace_dir")
+            continue
+        try:
+            issues = await search(p.repo_url)
+        except Exception as exc:  # noqa: BLE001 — one project's failure never stops the pass
+            event("skipped", project=p.id, reason=f"search failed: {str(exc)[:200]}")
+            continue
+        mine = sum(1 for g in open_goals if g.project_id == p.id and g.id.startswith(f"auto-{p.id}-"))
         picks: list[tuple] = []
-        for issue in await search(p.repo_url):
+        for issue in issues:
             n, reason = int(issue["number"]), ""
             if (p.repo_url, n) in held:
                 reason = "held by a goal"
             elif not _gh.extract_acceptance(str(issue.get("body") or "")):
                 reason = "no ## Done when section"
-            elif issue.get("blocked"):
+            elif issue.get("blocked") is None:
+                reason = "blocker state unknown"
+            elif issue["blocked"]:
                 reason = "blocked by an open issue"
             elif mine + len(picks) >= per_project:
                 reason = f"per-project cap {per_project} reached"

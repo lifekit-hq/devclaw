@@ -123,7 +123,7 @@ name = "CLAUDE.md layer order (server > goal > queue > engine > store > loom/con
 type = "layers"
 layers = [
     "devclaw.server | devclaw.cli",
-    "devclaw.doctor",
+    "devclaw.doctor | devclaw.intake",
     "devclaw.goal",
     "devclaw.task_queue : devclaw.queue",
     "devclaw.engine",
