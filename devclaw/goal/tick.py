@@ -46,11 +46,6 @@ class TickContext:
         sys.stderr.write(f"goal-layer: {goal_id}: {line}\n")
 
 
-def _utc_day_start_ms(now_ms: int) -> int:
-    day = _dt.datetime.fromtimestamp(now_ms / 1000, tz=_dt.timezone.utc).date()
-    return int(_dt.datetime(day.year, day.month, day.day, tzinfo=_dt.timezone.utc).timestamp() * 1000)
-
-
 def _thread_number(goal: Goal, world: World) -> int:
     """Where devclaw records go: the PR when it exists, else the first issue."""
     if world.pr.number:
@@ -119,7 +114,7 @@ async def tick_goal(goal: Goal, ctx: TickContext) -> str:
     if not open_:
         return "held"
     now = ctx.now_ms()
-    if store.count_goal_tasks_since(goal.id, _utc_day_start_ms(now)) >= _config.sessions_per_day():
+    if store.count_goal_tasks_since(goal.id, now - now % 86_400_000) >= _config.sessions_per_day():
         return "capped"
 
     world = await ctx.world.read(goal)
@@ -248,21 +243,16 @@ async def _settle_review(ctx: TickContext, goal: Goal, world: World, review: Tas
             why = verdict.raw_error if verdict.unreadable else verdict.summary
             await _ping(ctx, f"⛔ {goal.id} done-gate refused — {why[:300]}\n{world.pr.url}")
             return "gate unreadable" if verdict.unreadable else "blocked"
-        world = await ctx.world.read(goal)  # the verdict record is now a fact the fix session reads
-        return await _fix_refusal(ctx, goal, world, review, verdict)
+        # a NOT-achieved verdict is work: a fix session from its unsatisfied clauses, FIX_ROUNDS times, then one block
+        world, clauses = await ctx.world.read(goal), _donegate.unsatisfied(verdict)  # the read carries the new record
+        if world.fix_rounds() > FIX_ROUNDS:
+            return await _block(ctx, goal, world, task_id=review.id, head=world.pr.head_sha, kind="done-gate refused",
+                                text=f"{FIX_ROUNDS} fix rounds did not satisfy the contract. Still unsatisfied:\n\n{clauses}")
+        return await _spawn(ctx, goal, world, "implement_feature", session_brief(goal, world, review, clauses), "spawned")
     if existing[-1].field("achieved") == "1":
         return await _merge(ctx, goal, world)
     # refused, and the goal is not blocked: the owner has answered since
     return None
-
-
-async def _fix_refusal(ctx: TickContext, goal: Goal, world: World, review: Task, verdict: _donegate.Verdict) -> str:
-    """A NOT-achieved verdict is work: a fix session from its unsatisfied clauses, FIX_ROUNDS times, then one block."""
-    clauses = _donegate.unsatisfied(verdict)
-    if world.fix_rounds() > FIX_ROUNDS:
-        return await _block(ctx, goal, world, task_id=review.id, head=world.pr.head_sha, kind="done-gate refused",
-                            text=f"{FIX_ROUNDS} fix rounds did not satisfy the contract. Still unsatisfied:\n\n{clauses}")
-    return await _spawn(ctx, goal, world, "implement_feature", session_brief(goal, world, review, clauses), "spawned")
 
 
 async def _merge_released(ctx: TickContext, world: World) -> bool:

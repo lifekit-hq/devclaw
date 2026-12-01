@@ -47,9 +47,7 @@ async def run_bounded(*argv: str, cwd: "str | None" = None,
         return -1, f"timeout after {bound:g}s: {' '.join(argv[:3])}"
     except Exception as exc:  # noqa: BLE001
         return -1, f"{exc.__class__.__name__}: {exc}"
-    rc = proc.returncode
-    assert rc is not None
-    return rc, out.decode(errors="replace").strip()
+    return proc.returncode or 0, out.decode(errors="replace").strip()
 
 
 async def gh(*args: str, cwd: "str | None" = None) -> tuple[int, str]:
@@ -309,18 +307,14 @@ class Comment:
         return not self.marker and _config.mention().lower() in self.body.lower()
 
     def field(self, key: str, default: str = "") -> str:
-        for k, v in self.marker_fields:
-            if k == key:
-                return v
-        return default
+        return next((v for k, v in self.marker_fields if k == key), default)
 
 
 def parse_marker(body: str) -> tuple[str, tuple[tuple[str, str], ...]]:
     m = MARKER_RE.search(body or "")
     if not m:
         return "", ()
-    fields = tuple(tuple(kv.split("=", 1)) for kv in m.group(2).split())  # type: ignore[misc]
-    return m.group(1), tuple((k, v) for k, v in fields)
+    return m.group(1), tuple((k, v) for k, v in (kv.split("=", 1) for kv in m.group(2).split()))
 
 
 def marker(kind: str, **fields: object) -> str:

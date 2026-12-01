@@ -63,8 +63,7 @@ def parse_verdict(agent_output: str) -> Verdict:
     # the mechanical rule: the claim never beats the clauses, and a question
     # is not an achievement
     achieved = bool(data.get("achieved")) and all_ok and not question
-    concerns_raw = data.get("concerns")
-    concerns: list = concerns_raw if isinstance(concerns_raw, list) else []
+    concerns = data["concerns"] if isinstance(data.get("concerns"), list) else []
     return Verdict(
         achieved=achieved, clauses=tuple(clauses), question=question,
         summary=str(data.get("summary") or "").strip(),
@@ -148,8 +147,7 @@ def block_fields(result_json: "str | None", exit_detail: "str | None") -> dict:
         r = {}
     if not isinstance(r, dict):
         r = {}
-    raw_options = r.get("options")
-    options: list = raw_options if isinstance(raw_options, list) else []
+    options = r["options"] if isinstance(r.get("options"), list) else []
     rec = r.get("recommended", -1)  # 0 is a real index, never "absent"
     return {
         "question": str(r.get("question") or exit_detail or "").strip(),
