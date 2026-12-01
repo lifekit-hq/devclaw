@@ -24,6 +24,9 @@ evidence) and posts the verdict on the PR. A verdict counts only for the head
 the review read; a PR that moved since gets a fresh review. Achieved →
 `gh pr merge --squash --delete-branch --match-head-commit <the judged head>` →
 the goal closes `achieved`, its checkout is removed, the owner is pinged once.
-Refused or unreadable (including a review that changed its worktree) → the goal
-stops with the findings; the owner answers with `decide` or a comment mentioning
-the bot.
+Refused with readable clauses and no owner question → a fix session whose brief
+lists the unsatisfied clauses, at most two per owner instruction (counted from the
+verdict records on the thread); the third refusal posts one block with what is
+still unsatisfied. Unreadable (including a review that changed its worktree) or
+a verdict carrying a question → the goal stops with the findings; the owner
+answers with `decide` or a comment mentioning the bot.
