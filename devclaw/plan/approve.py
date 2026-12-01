@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Optional, Protocol
 
 from devclaw.goal import github as gh
+from devclaw.plan import writer as w
 from devclaw.plan.lint import Draft, Finding, lint
 from devclaw.state_store import StateStore
 
@@ -40,17 +41,17 @@ class IssueWriter(Protocol):
     """The GitHub write side ``approve`` needs; ``GitHubWriter`` is the real one."""
 
     async def create_issue(self, repo_url: str, title: str, body: str,
-                           labels: tuple[str, ...]) -> Optional[gh.CreatedIssue]: ...
+                           labels: tuple[str, ...]) -> Optional[w.CreatedIssue]: ...
     async def parent_id(self, repo_url: str, number: int) -> Optional[int]: ...
     async def add_sub_issue(self, repo_url: str, parent_number: int, child_id: int) -> bool: ...
     async def add_blocked_by(self, repo_url: str, number: int, blocker_id: int) -> bool: ...
 
 
 class GitHubWriter:
-    create_issue = staticmethod(gh.create_issue)
-    parent_id = staticmethod(gh.issue_id)
-    add_sub_issue = staticmethod(gh.add_sub_issue)
-    add_blocked_by = staticmethod(gh.add_blocked_by)
+    create_issue = staticmethod(w.create_issue)
+    parent_id = staticmethod(w.issue_id)
+    add_sub_issue = staticmethod(w.add_sub_issue)
+    add_blocked_by = staticmethod(w.add_blocked_by)
 
 
 def render_body(parent: int, draft: Draft) -> str:
@@ -104,7 +105,7 @@ async def approve(store: StateStore, goal_id: str, planned: list[PlannedIssue],
     parent_db_id = await writer.parent_id(repo, parent)
     if parent_db_id is None:
         return ApprovalResult(False, error=f"could not read parent issue #{parent}")
-    created: dict[str, gh.CreatedIssue] = {}
+    created: dict[str, w.CreatedIssue] = {}
     result = ApprovalResult(False)
     for p in planned:
         labels = (gh.READY_LABEL,) if not p.blocked_by else ()

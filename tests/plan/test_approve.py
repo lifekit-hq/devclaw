@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-from devclaw.goal.github import CreatedIssue
+from devclaw.plan.writer import CreatedIssue
 from devclaw.plan.approve import PlannedIssue, approve
 from devclaw.plan.lint import RULE_CHECKABLE, Draft
 from devclaw.state_store import StateStore
