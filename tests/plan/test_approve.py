@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-from devclaw.plan.writer import CreatedIssue
+from devclaw.plan.writer import CreatedIssue, SubIssue
 from devclaw.plan.approve import PlannedIssue, approve
 from devclaw.plan.lint import RULE_CHECKABLE, Draft
 from devclaw.state_store import StateStore
@@ -20,24 +20,52 @@ GOOD = Draft(
 
 
 class FakeWriter:
+    """GitHub as state: ``issues`` (number -> title/body/labels), the parent's
+    ``subs`` and the ``blocks`` edges survive across approve() calls. ``fail``
+    names the verbs that return failure until cleared."""
+
     def __init__(self):
-        self.created, self.subs, self.blocks = [], [], []
+        self.issues, self.subs, self.blocks, self.fail = {}, [], set(), set()
+
+    def _ok(self, verb):
+        return verb not in self.fail
 
     async def create_issue(self, repo_url, title, body, labels):
-        n = 100 + len(self.created)
-        self.created.append((n, title, body, labels))
+        if not self._ok("create"):
+            return None
+        n = 100 + len(self.issues)
+        self.issues[n] = {"title": title, "body": body, "labels": set(labels)}
         return CreatedIssue(n, n * 10)
 
     async def parent_id(self, repo_url, number):
         return 1
 
+    async def list_sub_issues(self, repo_url, parent_number):
+        return [SubIssue(n, n * 10, self.issues[n]["body"]) for n in self.subs]
+
+    async def list_blocked_by(self, repo_url, number):
+        return {b for n, b in self.blocks if n == number}
+
     async def add_sub_issue(self, repo_url, parent_number, child_id):
-        self.subs.append((parent_number, child_id))
+        if not self._ok("link"):
+            return False
+        self.subs.append(child_id // 10)
         return True
 
     async def add_blocked_by(self, repo_url, number, blocker_id):
-        self.blocks.append((number, blocker_id))
+        if not self._ok("edge"):
+            return False
+        self.blocks.add((number, blocker_id))
         return True
+
+    async def add_label(self, repo_url, number, label):
+        if not self._ok("label"):
+            return False
+        self.issues[number]["labels"].add(label)
+        return True
+
+    def labelled(self):
+        return {n for n, i in self.issues.items() if "ready" in i["labels"]}
 
 
 @pytest.fixture
@@ -55,10 +83,11 @@ async def test_approve_files_graph_and_executes(store):
              PlannedIssue("b", replace(GOOD, title="Second"), blocked_by=("a",))]
     res = await approve(store, "g", graph, w)
     assert res.approved and res.issues == {"a": 100, "b": 101}
-    assert w.subs == [(7, 1000), (7, 1010)]
-    assert w.blocks == [(101, 1000)]
-    assert w.created[0][3] == ("ready",) and w.created[1][3] == ()
-    assert "Part of #7" in w.created[0][2] and "## Done when" in w.created[0][2]
+    assert w.subs == [100, 101]
+    assert w.blocks == {(101, 1000)}
+    assert w.labelled() == {100}
+    body = w.issues[100]["body"]
+    assert "Part of #7" in body and "## Done when" in body and "devclaw:draft goal=g key=a" in body
     assert store.get_goal("g").plan_state == "executing"
 
 
@@ -68,7 +97,7 @@ async def test_failing_lint_blocks_approval_and_files_nothing(store):
     res = await approve(store, "g", [PlannedIssue("a", GOOD), PlannedIssue("b", bad)], w)
     assert not res.approved
     assert {f.rule for f in res.findings["b"]} == {RULE_CHECKABLE}
-    assert "a" not in res.findings and w.created == []
+    assert "a" not in res.findings and w.issues == {}
     assert store.get_goal("g").plan_state == "planned"
 
 
@@ -80,10 +109,40 @@ async def test_failing_lint_blocks_approval_and_files_nothing(store):
 async def test_malformed_graph_files_nothing(store, graph):
     w = FakeWriter()
     res = await approve(store, "g", graph, w)
-    assert not res.approved and res.error and w.created == []
+    assert not res.approved and res.error and w.issues == {}
 
 
 async def test_only_a_planned_goal_can_be_approved(store):
     store.set_goal_plan_state("g", "clarifying")
     res = await approve(store, "g", [PlannedIssue("a", GOOD)], FakeWriter())
     assert not res.approved and "not planned" in res.error
+
+
+GRAPH = [PlannedIssue("a", GOOD), PlannedIssue("b", replace(GOOD, title="Second"), blocked_by=("a",))]
+
+
+@pytest.mark.parametrize("verb", ["create", "link", "edge", "label"])
+async def test_a_failed_filing_retries_without_duplicates_or_early_ready(store, verb):
+    w = FakeWriter()
+    w.fail.add(verb)
+    first = await approve(store, "g", GRAPH, w)
+    assert not first.approved and first.error
+    assert w.labelled() == set()
+    assert store.get_goal("g").plan_state == "planned"
+    w.fail.clear()
+    again = await approve(store, "g", GRAPH, w)
+    assert again.approved
+    assert sorted(i["title"] for i in w.issues.values()).count("Second") == 1
+    assert w.labelled() == {n for n, i in w.issues.items() if i["title"] == GOOD.title and n in w.subs}
+    assert w.blocks == {(again.issues["b"], again.issues["a"] * 10)}
+    assert store.get_goal("g").plan_state == "executing"
+
+
+async def test_retry_reuses_what_the_parent_already_holds(store):
+    w = FakeWriter()
+    w.fail.add("edge")
+    await approve(store, "g", GRAPH, w)
+    filed = dict(w.issues)
+    w.fail.clear()
+    res = await approve(store, "g", GRAPH, w)
+    assert res.approved and w.issues == filed and res.issues == {"a": 100, "b": 101}

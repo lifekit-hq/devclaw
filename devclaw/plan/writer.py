@@ -1,9 +1,11 @@
 """GitHub write side of planning: file an issue, link it under its parent,
-record a ``blocked_by`` edge. Kept out of ``devclaw/goal`` so that layer stays
+record a ``blocked_by`` edge, label it; plus the reads that make filing
+resumable (the parent's sub-issues, an issue's blockers). Kept out of ``devclaw/goal`` so that layer stays
 under its line ceiling; every call goes through the goal layer's bounded ``gh``."""
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Optional
 
@@ -13,6 +15,13 @@ from devclaw.goal.github import _parse_json, gh, owner_repo
 class CreatedIssue:
     number: int
     node_id: int  # the REST database id the sub-issue and dependency endpoints take
+
+
+@dataclass(frozen=True)
+class SubIssue:
+    number: int
+    node_id: int
+    body: str
 
 
 async def create_issue(repo_url: str, title: str, body: str,
@@ -54,4 +63,41 @@ async def add_blocked_by(repo_url: str, number: int, blocker_id: int) -> bool:
         return False
     rc, _ = await gh("api", f"repos/{slug}/issues/{number}/dependencies/blocked_by",
                      "-F", f"issue_id={blocker_id}")
+    return rc == 0
+
+
+async def list_sub_issues(repo_url: str, parent_number: int) -> Optional[list[SubIssue]]:
+    """Every sub-issue of the parent; ``None`` when the read fails."""
+    slug = owner_repo(repo_url)
+    if not slug:
+        return None
+    rc, out = await gh("api", f"repos/{slug}/issues/{parent_number}/sub_issues?per_page=100", "--paginate",
+                       "--jq", ".[] | {number, id, body}")
+    if rc != 0:
+        return None
+    subs: list[SubIssue] = []
+    for line in out.splitlines():
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        subs.append(SubIssue(int(d["number"]), int(d["id"]), str(d.get("body") or "")))
+    return subs
+
+
+async def list_blocked_by(repo_url: str, number: int) -> Optional[set[int]]:
+    """The database ids of the issues already blocking ``number``; ``None`` when the read fails."""
+    slug = owner_repo(repo_url)
+    if not slug:
+        return None
+    rc, out = await gh("api", f"repos/{slug}/issues/{number}/dependencies/blocked_by?per_page=100",
+                       "--paginate", "--jq", ".[].id")
+    return {int(x) for x in out.split() if x.isdigit()} if rc == 0 else None
+
+
+async def add_label(repo_url: str, number: int, label: str) -> bool:
+    slug = owner_repo(repo_url)
+    if not slug:
+        return False
+    rc, _ = await gh("api", f"repos/{slug}/issues/{number}/labels", "-f", f"labels[]={label}")
     return rc == 0

@@ -4,12 +4,18 @@
 linted first; any finding blocks the whole approval and nothing is filed.
 Otherwise each draft becomes a sub-issue under the goal's parent, its
 ``blocked_by`` edges are recorded, leaves (drafts with no blockers, the ones
-startable now) are labelled ``ready``, and the goal moves
+startable now) are labelled ``ready`` last of all, and the goal moves
 ``planned → approved → executing``.
+
+Filing is resumable with no stored state: each body carries a
+``devclaw:draft`` marker, and a retry reads the parent's sub-issues, reuses
+the marked ones and files only what is missing. Nothing is ``ready`` until the
+whole graph exists, so intake never sees a half-filed plan.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Optional, Protocol
 
@@ -43,6 +49,9 @@ class IssueWriter(Protocol):
     async def create_issue(self, repo_url: str, title: str, body: str,
                            labels: tuple[str, ...]) -> Optional[w.CreatedIssue]: ...
     async def parent_id(self, repo_url: str, number: int) -> Optional[int]: ...
+    async def list_sub_issues(self, repo_url: str, parent_number: int) -> Optional[list[w.SubIssue]]: ...
+    async def list_blocked_by(self, repo_url: str, number: int) -> Optional[set[int]]: ...
+    async def add_label(self, repo_url: str, number: int, label: str) -> bool: ...
     async def add_sub_issue(self, repo_url: str, parent_number: int, child_id: int) -> bool: ...
     async def add_blocked_by(self, repo_url: str, number: int, blocker_id: int) -> bool: ...
 
@@ -52,11 +61,14 @@ class GitHubWriter:
     parent_id = staticmethod(w.issue_id)
     add_sub_issue = staticmethod(w.add_sub_issue)
     add_blocked_by = staticmethod(w.add_blocked_by)
+    list_sub_issues = staticmethod(w.list_sub_issues)
+    list_blocked_by = staticmethod(w.list_blocked_by)
+    add_label = staticmethod(w.add_label)
 
 
-def render_body(parent: int, draft: Draft) -> str:
+def render_body(goal_id: str, parent: int, key: str, draft: Draft) -> str:
     """The issue body is the contract: Done when, Scope, Size."""
-    lines = [f"Part of #{parent}", "", draft.body.strip(), "" if draft.body.strip() else None,
+    lines = [gh.marker("draft", goal=goal_id, key=key), f"Part of #{parent}", "", draft.body.strip(), "" if draft.body.strip() else None,
              "## Done when", *[f"- {i}" for i in draft.done_when], "",
              "## Scope", ", ".join(draft.scope), "",
              "## Size", f"~{draft.est_changed_lines} changed lines."]
@@ -65,6 +77,8 @@ def render_body(parent: int, draft: Draft) -> str:
 
 def _graph_error(planned: list[PlannedIssue]) -> str:
     keys = [p.key for p in planned]
+    if not all(re.fullmatch(r"[\w.-]+", k) for k in keys):
+        return "draft keys must be word characters, dots or dashes"
     if len(set(keys)) != len(keys):
         return "duplicate draft keys"
     for p in planned:
@@ -105,26 +119,42 @@ async def approve(store: StateStore, goal_id: str, planned: list[PlannedIssue],
     parent_db_id = await writer.parent_id(repo, parent)
     if parent_db_id is None:
         return ApprovalResult(False, error=f"could not read parent issue #{parent}")
-    created: dict[str, w.CreatedIssue] = {}
-    result = ApprovalResult(False)
+    existing = await writer.list_sub_issues(repo, parent)
+    if existing is None:
+        return ApprovalResult(False, error=f"could not read the sub-issues of #{parent}")
+    keys = {p.key for p in planned}
+    filed: dict[str, w.CreatedIssue] = {}
+    for sub in existing:
+        kind, fields = gh.parse_marker(sub.body)
+        marked = dict(fields)
+        if kind == "draft" and marked.get("goal") == goal_id and marked.get("key") in keys:
+            filed[marked["key"]] = w.CreatedIssue(sub.number, sub.node_id)
+
+    def fail(error: str) -> ApprovalResult:
+        return ApprovalResult(False, issues={k: v.number for k, v in filed.items()}, error=error)
+
     for p in planned:
-        labels = (gh.READY_LABEL,) if not p.blocked_by else ()
-        issue = await writer.create_issue(repo, p.draft.title, render_body(parent, p.draft), labels)
+        if p.key in filed:
+            continue
+        issue = await writer.create_issue(repo, p.draft.title, render_body(goal_id, parent, p.key, p.draft), ())
         if issue is None:
-            result.error = f"could not file {p.key!r}"
-            result.issues = {k: v.number for k, v in created.items()}
-            return result
-        created[p.key] = issue
+            return fail(f"could not file {p.key!r}")
         if not await writer.add_sub_issue(repo, parent, issue.node_id):
-            result.error = f"filed #{issue.number} but could not link it under #{parent}"
-            result.issues = {k: v.number for k, v in created.items()}
-            return result
+            return fail(f"filed #{issue.number} but could not link it under #{parent}")
+        filed[p.key] = issue
     for p in planned:
+        if not p.blocked_by:
+            continue
+        have = await writer.list_blocked_by(repo, filed[p.key].number)
+        if have is None:
+            return fail(f"could not read what blocks #{filed[p.key].number}")
         for b in p.blocked_by:
-            if not await writer.add_blocked_by(repo, created[p.key].number, created[b].node_id):
-                result.error = f"could not record #{created[p.key].number} blocked by #{created[b].number}"
-                result.issues = {k: v.number for k, v in created.items()}
-                return result
+            if filed[b].node_id not in have and not await writer.add_blocked_by(
+                    repo, filed[p.key].number, filed[b].node_id):
+                return fail(f"could not record #{filed[p.key].number} blocked by #{filed[b].number}")
+    for p in planned:
+        if not p.blocked_by and not await writer.add_label(repo, filed[p.key].number, gh.READY_LABEL):
+            return fail(f"could not label #{filed[p.key].number} {gh.READY_LABEL}")
     store.set_goal_plan_state(goal_id, "approved")
     store.set_goal_plan_state(goal_id, "executing")
-    return ApprovalResult(True, issues={k: v.number for k, v in created.items()})
+    return ApprovalResult(True, issues={k: v.number for k, v in filed.items()})
