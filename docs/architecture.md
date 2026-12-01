@@ -172,7 +172,10 @@ posted again once for it, with no session spawned. The class is never stored
 the deploy intent), and `user_preferences`: the console's appearance per gate
 identity (the `X-Auth-Request-Email` the sso forwardAuth sets), written only by
 `PATCH /api/me/preferences`. It is a record of what a user chose, never a
-judgment. `tests/test_goal_layer_stays_readable.py` fails the build
+judgment.
+`GET /api/goals/<id>/graph` (`plan/graph.py`) reads a planned goal's graph live from
+GitHub — parent, sub-issue nodes with labels and PR, `blocked_by` edges — and
+stores nothing. `tests/test_goal_layer_stays_readable.py` fails the build
 on a judgment column and on a goal layer past 1,500 lines.
 
 A goal row holds issue numbers, not issue text, and a decision's `comment_url`
@@ -370,7 +373,7 @@ devclaw/task_queue.py · queue/settle.py · queue/admission.py
 devclaw/engine/      claude.py · practices.py (size, tests first, one mutation) · stub.py · workspace.py
 devclaw/skills/      the worker-kind instructions the engine prepends (_common.md, _writes-code/, <kind>/, craft/)
 devclaw/state_store/ core.py · schema.py · rows.py · control.py · events.py · goals.py · preferences.py
-devclaw/plan/        lint.py (four checks a drafted sub-issue passes before it is filed; pure, #1086) · approve.py + writer.py (files the linted graph as sub-issues + blocked_by edges, resumable from the parent's marked sub-issues, labels leaves ready last — at most `DEVCLAW_GRAPH_PARALLEL` of them, lowest number first, `advance.py` frees the rest — planned → executing, #1089) · advance.py (each sweep: labels an open sibling ready once its blockers close, while fewer than `DEVCLAW_GRAPH_PARALLEL` siblings carry it, lowest number first; the last close closes the parent and the goal, #1090) · session.py + plan.md (one planning tick for a `clarifying` goal: numbered question rounds on the parent issue, the owner reply read as answers, the plan written into the parent body, then `planned`; an unanswered round, or a thread a failed attempt already saw, spawns no session; not yet wired into the tick, #1087)
+devclaw/plan/        lint.py (four checks a drafted sub-issue passes before it is filed; pure, #1086) · approve.py + writer.py (files the linted graph as sub-issues + blocked_by edges, resumable from the parent's marked sub-issues, labels leaves ready last — at most `DEVCLAW_GRAPH_PARALLEL` of them, lowest number first, `advance.py` frees the rest — planned → executing, #1089) · advance.py (each sweep: labels an open sibling ready once its blockers close, while fewer than `DEVCLAW_GRAPH_PARALLEL` siblings carry it, lowest number first; the last close closes the parent and the goal, #1090) · graph.py (read_graph: a planned goal's parent, sub-issue nodes with labels and PR, and `blocked_by` edges in one GraphQL read, served by `GET /api/goals/<id>/graph`, #1088) · session.py + plan.md (one planning tick for a `clarifying` goal: numbered question rounds on the parent issue, the owner reply read as answers, the plan written into the parent body, then `planned`; an unanswered round, or a thread a failed attempt already saw, spawns no session; not yet wired into the tick, #1087)
 devclaw/loom/        limits.py · untrusted.py
 devclaw/credentials.py · probes.py · config.py · project_registry.py · doctor/ · cli.py · envelopes.py (read-only `devclaw tasks --json` export of open goals and tasks, #1061) · scorecard/ (`devclaw scorecard --since`: devclaw vs firstmate merge rate, issue-to-merge hours, interventions, 14-day reverts, read from merged PRs as a report, never as state, #1096)
                      · intake.py (autonomous issue intake before each goal sweep, off unless `DEVCLAW_AUTONOMOUS_INTAKE`, #1075)

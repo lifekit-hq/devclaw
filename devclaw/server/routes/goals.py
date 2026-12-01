@@ -5,6 +5,8 @@ from __future__ import annotations
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
+from devclaw.plan import graph as plan_graph
+
 from .._state import goals, mcp, store
 from ..display import with_display
 from ._attention import control_facts, with_attention
@@ -32,6 +34,22 @@ async def goal_json(request: Request) -> Response:
         return JSONResponse(_with_usage(row))
     except KeyError:
         return JSONResponse({"error": "not_found"}, status_code=404)
+
+
+@mcp.custom_route("/api/goals/{goal_id}/graph", methods=["GET"])
+async def goal_graph(request: Request) -> Response:
+    """The planned graph, read live from GitHub: parent, nodes, blocked_by edges."""
+    try:
+        row = goals.get_goal(request.path_params["goal_id"])
+    except KeyError:
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    parent = row.get("parentIssue")
+    if not parent:
+        return JSONResponse({"error": "no_graph"}, status_code=404)
+    graph = await plan_graph.read_graph(row["repoUrl"], parent["number"])
+    if graph is None:
+        return JSONResponse({"error": "unreadable"}, status_code=502)
+    return JSONResponse(graph)
 
 
 @mcp.custom_route("/goals/{goal_id}/cancel", methods=["POST"])
