@@ -119,8 +119,8 @@ A `DONE` proposal with green CI is first scope-checked (`_scope_gate` in
 `goal/tick.py`): the PR's changed files (`gh pr diff --name-only`) must each be
 named — by path, directory, file name, or a test or spec sharing a named file's
 stem — in the issues or the owner's comments (an issue with a `## Scope`
-section contributes only that section's text, one without contributes its whole
-body; a token
+section that names at least one file contributes only that section's text, any
+other issue contributes its whole body; a token
 counts as a file only with a `/` or if the base tree has it, so `Node.js` is
 prose; `.devclaw/`, `docs/` and a lockfile whose manifest is named or changed
 are always in scope; text naming no file states no scope). A file named nowhere
