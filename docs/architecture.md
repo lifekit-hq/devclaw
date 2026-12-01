@@ -363,6 +363,7 @@ devclaw/task_queue.py · queue/settle.py · queue/admission.py
 devclaw/engine/      claude.py · practices.py (size, tests first, one mutation) · stub.py · workspace.py
 devclaw/skills/      the worker-kind instructions the engine prepends (_common.md, _writes-code/, <kind>/, craft/)
 devclaw/state_store/ core.py · schema.py · rows.py · control.py · events.py · goals.py · preferences.py
+devclaw/plan/        lint.py (four checks a drafted sub-issue passes before it is filed; pure, no devclaw imports, #1086)
 devclaw/loom/        limits.py · untrusted.py
 devclaw/credentials.py · probes.py · config.py · project_registry.py · doctor/ · cli.py · envelopes.py (read-only `devclaw tasks --json` export of open goals and tasks, #1061)
                      · intake.py (autonomous issue intake before each goal sweep, off unless `DEVCLAW_AUTONOMOUS_INTAKE`, #1075)
