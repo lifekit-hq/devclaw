@@ -75,9 +75,13 @@ lines on 2026-11-09, the `GOAL_LAYER_CEILING` in
 `tests/test_goal_layer_stays_readable.py` — ANY net line added to the goal
 layer fails the suite, so a fix there has to pay for itself in the same file.
 
-CONSTRAINT: the no-mistakes `review` gate edits the branch — on 2026-12-01 it
-deleted four green tests from a test-pass-frozen file (`17399fc`, "Drop
-grep-only image tests") and the `document` gate then rewrote the tinyspec to
-match. After every `axi run`, diff the frozen files against the test-pass
-commit and restore their content in a NEW commit on top; never reset or
-force-push, because the pipeline requires its gate commits to stay present.
+CONSTRAINT: the no-mistakes gates EDIT the branch's test-pass-frozen files, in
+both directions — on 2026-12-01 `review` deleted four green tests from one
+(`17399fc`, "Drop grep-only image tests") and `test` reverted another to its
+pre-test-pass state on main (`c0df4ff`, "Restore frozen browser image test to
+base"), the `document` gate then rewriting the tinyspec to match the loss. The
+frozen baseline is the TEST-PASS commit, never main. After every `axi run`,
+`git diff <test-pass-sha> -- <frozen files>` and restore their content in a NEW
+commit on top; never reset or force-push, because the pipeline requires its own
+gate commits to stay present. Name the baseline SHA and both failure modes in
+`--intent`: the gates read it.
