@@ -60,8 +60,7 @@ def parse_verdict(agent_output: str) -> Verdict:
         return Verdict(False, unreadable=True, raw_error="verdict names no clauses")
     all_ok = all(c["satisfied"] and c["evidence"] for c in clauses)
     question = str(data.get("question") or "").strip()
-    # the mechanical rule: the claim never beats the clauses, and a question
-    # is not an achievement
+    # the mechanical rule: the claim never beats the clauses, and a question is not an achievement
     achieved = bool(data.get("achieved")) and all_ok and not question
     concerns = data["concerns"] if isinstance(data.get("concerns"), list) else []
     return Verdict(
@@ -72,11 +71,14 @@ def parse_verdict(agent_output: str) -> Verdict:
     )
 
 
-def scope_extras(changed: "tuple[str, ...]", text: str, tree: "frozenset[str]") -> list[str]:
-    """Changed files ``text`` (URLs ignored) names nowhere; ``[]`` if it names no file: a token needs a
-    non-trailing ``/`` or to exist in ``tree``. In scope: .devclaw/, docs/, tests/specs, lockfiles."""
-    named = {n for m in _PATH_RE.findall(re.sub(r"\w+://\S+", "", text)) if (n := m.removeprefix("./").rstrip("/")) and (
+def scope_names(text: str, tree: "frozenset[str]") -> "set[str]":
+    return {n for m in _PATH_RE.findall(re.sub(r"\w+://\S+", "", text)) if (n := m.removeprefix("./").rstrip("/")) and (
         n in tree or any(p.endswith("/" + n) for p in tree) or ("/" in n and not m.endswith("/")))}
+
+
+def scope_extras(changed: "tuple[str, ...]", text: str, tree: "frozenset[str]") -> list[str]:
+    """Changed files ``text`` names nowhere; ``[]`` if it names no file. In scope: .devclaw/, docs/, tests/specs, lockfiles."""
+    named = scope_names(text, tree)
 
     def hit(f: str) -> bool:
         return any(f == n or f.startswith(n + "/") or f.endswith("/" + n) or (

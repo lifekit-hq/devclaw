@@ -162,6 +162,16 @@ def _check_scope(draft: Draft) -> list[Finding]:
     ]
 
 
+def scope_section(body: str) -> str | None:
+    """The text under an issue body's ``## Scope`` heading, or None when it has none."""
+    m = re.search(r"^(#{2,4})\s*Scope\s*$", body or "", flags=re.MULTILINE | re.IGNORECASE)
+    if not m:
+        return None
+    tail = body[m.end():]
+    stop = re.search(rf"^#{{1,{len(m.group(1))}}}\s", tail, flags=re.MULTILINE)
+    return (tail[: stop.start()] if stop else tail).strip() or None
+
+
 def lint(draft: Draft) -> list[Finding]:
     """Return every rule violation in ``draft``; empty means fileable."""
     return [
