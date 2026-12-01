@@ -22,6 +22,7 @@ class SubIssue:
     number: int
     node_id: int
     body: str
+    state: str  # "open" or "closed"
 
 
 async def create_issue(repo_url: str, title: str, body: str,
@@ -72,7 +73,7 @@ async def list_sub_issues(repo_url: str, parent_number: int) -> Optional[list[Su
     if not slug:
         return None
     rc, out = await gh("api", f"repos/{slug}/issues/{parent_number}/sub_issues?per_page=100", "--paginate",
-                       "--jq", ".[] | {number, id, body}")
+                       "--jq", ".[] | {number, id, body, state}")
     if rc != 0:
         return None
     subs: list[SubIssue] = []
@@ -81,7 +82,8 @@ async def list_sub_issues(repo_url: str, parent_number: int) -> Optional[list[Su
             d = json.loads(line)
         except ValueError:
             continue
-        subs.append(SubIssue(int(d["number"]), int(d["id"]), str(d.get("body") or "")))
+        subs.append(SubIssue(int(d["number"]), int(d["id"]), str(d.get("body") or ""),
+                              str(d.get("state") or "open")))
     return subs
 
 

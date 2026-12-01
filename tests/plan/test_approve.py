@@ -42,7 +42,8 @@ class FakeWriter:
         return 1
 
     async def list_sub_issues(self, repo_url, parent_number):
-        return [SubIssue(n, n * 10, self.issues[n]["body"]) for n in self.subs]
+        return [SubIssue(n, n * 10, self.issues[n]["body"], "closed" if n in self.closed else "open")
+                for n in self.subs]
 
     async def list_blocked_by(self, repo_url, number):
         return {b for n, b in self.blocks if n == number}
@@ -51,7 +52,7 @@ class FakeWriter:
         if not self._ok("link"):
             return False
         self.subs.append(child_id // 10)
-        return True
+        return "lost_link_response" not in self.fail
 
     async def add_blocked_by(self, repo_url, number, blocker_id):
         if not self._ok("edge"):
@@ -156,6 +157,28 @@ async def test_a_failed_close_of_the_unlinked_draft_still_fails_approval(store):
     first = await approve(store, "g", GRAPH, w)
     assert not first.approved and w.closed == set() and w.labelled() == set()
     assert store.get_goal("g").plan_state == "planned"
+
+
+async def test_a_link_that_landed_but_lost_its_response_is_not_closed(store):
+    w = FakeWriter()
+    w.fail.add("lost_link_response")
+    res = await approve(store, "g", GRAPH, w)
+    assert res.approved and w.closed == set()
+    assert w.subs == [100, 101] and w.labelled() == {100}
+    assert store.get_goal("g").plan_state == "executing"
+
+
+async def test_a_closed_marked_sub_issue_is_filed_again_on_retry(store):
+    w = FakeWriter()
+    w.fail.add("edge")
+    await approve(store, "g", GRAPH, w)
+    w.closed.add(100)
+    w.fail.clear()
+    res = await approve(store, "g", GRAPH, w)
+    assert res.approved and res.issues["a"] != 100 and res.issues["b"] == 101
+    assert w.open_with_marker("a") == [res.issues["a"]]
+    assert w.labelled() == {res.issues["a"]}
+    assert w.blocks == {(101, res.issues["a"] * 10)}
 
 
 async def test_retry_reuses_what_the_parent_already_holds(store):

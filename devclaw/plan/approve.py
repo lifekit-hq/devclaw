@@ -9,7 +9,8 @@ startable now) are labelled ``ready`` last of all, and the goal moves
 
 Filing is resumable with no stored state: each body carries a
 ``devclaw:draft`` marker, and a retry reads the parent's sub-issues, reuses
-the marked ones and files only what is missing. Nothing is ``ready`` until the
+the open marked ones (a closed one is filed again) and files only what is
+missing. Nothing is ``ready`` until the
 whole graph exists, so intake never sees a half-filed plan.
 """
 
@@ -132,7 +133,8 @@ async def approve(store: StateStore, goal_id: str, planned: list[PlannedIssue],
     for sub in existing:
         kind, fields = gh.parse_marker(sub.body)
         marked = dict(fields)
-        if kind == "draft" and marked.get("goal") == goal_id and marked.get("key") in keys:
+        if (sub.state == "open" and kind == "draft" and marked.get("goal") == goal_id
+                and marked.get("key") in keys):
             filed[marked["key"]] = w.CreatedIssue(sub.number, sub.node_id)
 
     def fail(error: str) -> ApprovalResult:
@@ -145,13 +147,17 @@ async def approve(store: StateStore, goal_id: str, planned: list[PlannedIssue],
         if issue is None:
             return fail(f"could not file {p.key!r}")
         if not await writer.add_sub_issue(repo, parent, issue.node_id):
+            # A lost response can hide a link that landed: only close the draft
+            # when a fresh read shows it is really not under the parent.
             # Accepted residual risk: if the process dies between create and
             # link, an unlabelled, unlinked issue can remain; it never carries
             # ``ready``, so intake cannot pick it up.
-            note = f"Closed: could not link it under #{parent}; approval will file it again."
-            if not await writer.close_unplanned(repo, issue.number, note):
-                log.warning("could not close unlinked draft #%s of %s", issue.number, goal_id)
-            return fail(f"filed #{issue.number} but could not link it under #{parent}")
+            now = await writer.list_sub_issues(repo, parent)
+            if now is None or not any(s.number == issue.number for s in now):
+                note = f"Closed: could not link it under #{parent}; approval will file it again."
+                if now is not None and not await writer.close_unplanned(repo, issue.number, note):
+                    log.warning("could not close unlinked draft #%s of %s", issue.number, goal_id)
+                return fail(f"filed #{issue.number} but could not link it under #{parent}")
         filed[p.key] = issue
     for p in planned:
         if not p.blocked_by:
