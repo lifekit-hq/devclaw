@@ -23,7 +23,7 @@ class GraphReader(Protocol):
 
 def _node(n: dict) -> dict:
     prs = ((n.get("closedByPullRequestsReferences") or {}).get("nodes")) or []
-    pr = next((p for p in prs if p.get("state") == "OPEN"), prs[0] if prs else None)
+    pr = min(prs, key=lambda p: {"OPEN": 0, "MERGED": 1}.get(p.get("state"), 2), default=None)
     return {
         "number": n["number"], "title": n.get("title") or "", "state": str(n.get("state") or "").lower(),
         "labels": [lb["name"] for lb in (n.get("labels") or {}).get("nodes") or []],

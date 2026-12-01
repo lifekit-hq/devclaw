@@ -16,7 +16,8 @@ GITHUB = {"data": {"repository": {"issue": {
     "subIssues": {"nodes": [
         {"number": 8, "title": "A", "state": "CLOSED", "url": "u8", "labels": {"nodes": [{"name": "ready"}]},
          "blockedBy": {"nodes": []},
-         "closedByPullRequestsReferences": {"nodes": [{"url": "https://github.com/o/r/pull/20", "state": "MERGED"}]}},
+         "closedByPullRequestsReferences": {"nodes": [{"url": "https://github.com/o/r/pull/19", "state": "CLOSED"},
+                                                {"url": "https://github.com/o/r/pull/20", "state": "MERGED"}]}},
         {"number": 9, "title": "B", "state": "OPEN", "url": "u9", "labels": {"nodes": []},
          "blockedBy": {"nodes": [{"number": 8}]}, "closedByPullRequestsReferences": {"nodes": []}},
     ]}}}}}
