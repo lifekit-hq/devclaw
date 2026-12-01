@@ -1,0 +1,88 @@
+#!/bin/sh
+# The build-time proof that the image carries the toolchains a project's
+# `.devclaw/verify` runs, at the MAJORS those projects ask for, resolvable by
+# the unprivileged `node` user every session runs as (#1080).
+#
+# A session is `claude -p` inside the one devclaw container with no Docker
+# daemon to delegate to, so a toolchain this image lacks — or carries one major
+# off — surfaces a layer away, inside a session's verify, as a confusing
+# compile or `initdb` error, and the goal stops on an environment gap. The
+# build is the last place that is cheap to find.
+#
+# Contract (tests/test_worker_image_verify_toolchains.py): takes no arguments,
+# exits 0 only when every requirement below holds, otherwise non-zero with
+# EVERY fault named on stderr — the build log is the only reader, so it gets
+# the whole list, not the first line of it.
+set -u
+
+# `dotnet --version` prints a first-run banner ahead of the version when the
+# home directory has no state yet. The image sets these too; the script states
+# them itself rather than trusting the environment it is run from.
+DOTNET_NOLOGO=1
+DOTNET_CLI_TELEMETRY_OPTOUT=1
+export DOTNET_NOLOGO DOTNET_CLI_TELEMETRY_OPTOUT
+
+faults=0
+summary=''
+
+fault() {
+  echo "assert-image-toolchains: $*" >&2
+  faults=$((faults + 1))
+}
+
+# The first digit-leading field of a `--version` line: `17.2` out of
+# "pg_ctl (PostgreSQL) 17.2", and out of Debian's
+# "pg_ctl (PostgreSQL) 17.6 (Debian 17.6-1)" too — the last field there is the
+# packaging tail, not the version.
+version_field() {
+  awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]/) { print $i; exit } }'
+}
+
+# On PATH at all. Named apart from the version check because a binary that is
+# simply absent is the client-package case: libpq and psql are not initdb.
+require_present() {
+  if command -v "$1" >/dev/null 2>&1; then
+    return 0
+  fi
+  fault "$1: not on PATH ($2)"
+  return 1
+}
+
+# On PATH, and `--version` reports the expected major.
+require_major() {
+  binary=$1
+  want=$2
+  require_present "$binary" "$3, expected $want.x" || return 1
+  got=$("$binary" --version 2>/dev/null | version_field)
+  case $got in
+    "$want" | "$want".*)
+      summary="$summary $binary=$got"
+      ;;
+    '')
+      fault "$binary: --version reported no version, expected $want.x ($3)"
+      ;;
+    *)
+      fault "$binary: version $got, expected $want.x ($3)"
+      ;;
+  esac
+}
+
+# The .NET SDK — finance-sentry, lifekit-dashboard and dsdevq/basket all verify
+# with `dotnet restore/build/test` against net10.0; a 9.x SDK cannot build it.
+require_major dotnet 10 'the .NET SDK'
+
+# The PostgreSQL SERVER binaries, which a verify needs to run its own database:
+# `initdb` creates the cluster, `pg_ctl` starts it, `postgres` is what `pg_ctl`
+# execs. One package carries all three at one major, so `pg_ctl` reports it for
+# the set and the other two are checked by name — the client packages ship
+# none of them, and a 16 `initdb` cannot open a 17 data directory.
+require_present initdb 'a PostgreSQL server binary; the client packages ship none of them'
+require_present postgres 'a PostgreSQL server binary; the client packages ship none of them'
+require_major pg_ctl 17 'the PostgreSQL server binaries'
+
+if [ "$faults" -ne 0 ]; then
+  echo "assert-image-toolchains: $faults unmet requirement(s) — this image cannot verify the projects that need them" >&2
+  exit 1
+fi
+
+echo "assert-image-toolchains: ok —$summary"

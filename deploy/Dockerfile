@@ -139,6 +139,32 @@ ENV DOTNET_ROOT=/usr/share/dotnet \
     DOTNET_NOLOGO=1 \
     DOTNET_CLI_TELEMETRY_OPTOUT=1
 
+# ---- PostgreSQL 17 server binaries (a verify starts its OWN database) ------
+# dsdevq/basket's `.devclaw/verify` runs its backend tests against PostgreSQL
+# 17, and there is no daemon to delegate a container to, so the server lives
+# in this image. Debian 13 (trixie) carries 17 in main: the package name is
+# the major pin, and no third-party apt source is added. Debian keeps the
+# server binaries (initdb, pg_ctl, postgres) out of /usr/bin in a
+# per-major directory, so that directory joins PATH — a session inherits the
+# image's PATH and never has to know the layout.
+#
+# NO cluster is created or started: each verify runs `initdb` on a data
+# directory inside its own worktree. The postinst would make one and try to
+# start it, so policy-rc.d refuses the start for the length of the install and
+# the cluster it registered is dropped. The default socket directory is handed
+# to `node` because that is the user a session runs `pg_ctl start` as; a
+# verify that would rather keep the socket in its worktree passes `-k`.
+RUN echo 'exit 101' > /usr/sbin/policy-rc.d \
+ && chmod 0755 /usr/sbin/policy-rc.d \
+ && apt-get update \
+ && DEBIAN_FRONTEND=noninteractive \
+    apt-get install -y --no-install-recommends postgresql-17 \
+ && (pg_dropcluster 17 main || true) \
+ && rm -f /usr/sbin/policy-rc.d \
+ && rm -rf /var/lib/apt/lists/* \
+ && install -d -m 0755 -o node -g node /var/run/postgresql
+ENV PATH=/usr/lib/postgresql/17/bin:$PATH
+
 # ---- Playwright Chromium (runtime user, BEFORE the source COPY) ------------
 # Pre-fetch the ~150MB browser so the browser e2e step doesn't download it
 # on first use, and so it stays cached across code-only rebuilds (it sits
@@ -157,6 +183,17 @@ USER root
 # --no-sandbox.)
 COPY --chmod=755 deploy/chromium-no-sandbox /usr/local/bin/chromium-no-sandbox
 ENV DEVCLAW_CHROMIUM_NO_SANDBOX=/usr/local/bin/chromium-no-sandbox
+
+# ---- the toolchain proof, as the user a session is (#1080) ------------------
+# One layer running this script and NOTHING else — no inline PATH, no `&&`
+# chain — so every binary resolves from the image's own environment, the one a
+# session inherits, as `node`, who cannot apt-install a gap away. It sits
+# above the source COPY: a code-only rebuild reuses it, and any toolchain
+# layer above invalidates it.
+COPY --chmod=755 deploy/assert-image-toolchains /usr/local/bin/assert-image-toolchains
+USER node
+RUN assert-image-toolchains
+USER root
 
 # ---- session plugin (opt-in per session) ----------------------------------
 # A one-skill Claude Code plugin. A session loads it only when
