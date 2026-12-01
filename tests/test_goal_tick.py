@@ -227,6 +227,22 @@ async def test_done_with_green_ci_spawns_the_review_session_once(harness):
 SCOPED = gh.Issue(1, "Fix the gate", "Touch `devclaw/goal/donegate.py` and `docs/flows/`.\n## Done when\n- it holds", "open", ("ready",))
 
 
+async def test_a_named_scope_section_is_the_whole_scope(harness):
+    """The issue's `## Scope` replaces the prose: a change inside its paths passes, anything outside is flagged; no section keeps the prose rule."""
+    store, queue, rec, goal, ctx = harness
+    await tick_goal(goal, ctx(FakeWorld()))
+    t = _sessions(store, goal.id)[0]
+    store.claim_pending(t.id)
+    store.mark_done(t.id, "{}", pr_url="u", exit=EXIT_DONE)
+    green = gh.PrFacts("open", 5, "u", "abc123", ci="green")
+    body = "Edit `devclaw/goal/world.py` first.\n## Done when\n- it holds\n\n## Scope\ndevclaw/engine/, tests/\n\n## Size\nS"
+    relay = gh.Issue(1, "Fix relay", body, "open", ("ready",))
+    inside = FakeWorld(issues=[relay], pr=green, files=("devclaw/engine/claude.py", "tests/test_x.py"), tree=BASE_TREE | {"devclaw/engine", "tests"})
+    outside = FakeWorld(issues=[relay], pr=green, files=("devclaw/engine/claude.py", "devclaw/goal/world.py"), tree=BASE_TREE | {"devclaw/engine", "tests"})
+    assert await tick_goal(goal, ctx(outside)) == "resumed" and "`devclaw/goal/world.py`" in rec.comments[-1][1]
+    assert await _scope_gate(ctx(inside), goal, await ctx(inside).world.read(goal), t) is None
+
+
 async def test_the_scope_gate_fails_closed_before_any_review_runs(harness):
     """Fail-closed gate: a PR changing a file the issue and the owner name
     nowhere never reaches a review session. An unreadable file list never

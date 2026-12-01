@@ -14,6 +14,7 @@ from typing import Awaitable, Callable, Optional
 
 from .. import config as _config
 from ..engine.workspace import lease_goal_checkout, remove_goal_checkout
+from ..plan.lint import scope_section
 from ..state_store import EXIT_BLOCKED, EXIT_DELIVERED, EXIT_DONE, EXIT_INTERRUPTED, EXIT_NOTHING, EXIT_REVIEW, Goal, StateStore, Task
 from . import blast as _blast, donegate as _donegate, github as _gh
 from .notify import Notifier
@@ -54,8 +55,7 @@ def _thread_number(goal: Goal, world: World) -> int:
 async def _ping(ctx: TickContext, text: str) -> None:
     try:
         await ctx.notifier.send(text)
-    except Exception:  # noqa: BLE001 — a ping never breaks a tick
-        pass
+    except Exception: pass  # noqa: BLE001 — a ping never breaks a tick
 
 
 async def _spawn(ctx: TickContext, goal: Goal, world: World, kind: str, brief: str, outcome: str) -> str:
@@ -205,7 +205,7 @@ async def _scope_gate(ctx: TickContext, goal: Goal, world: World, last: Task) ->
     if changed is None or tree is None:
         ctx.log(goal.id, f"scope unreadable: PR #{world.pr.number} {'file list' if changed is None else 'base tree'}")
         return "unreadable"
-    text = "\n".join([*(f"{i.title}\n{i.body}" for i in world.issues), *(c.body for c in world.comments if c.is_instruction)])
+    text = "\n".join([*(f"{i.title}\n{scope_section(i.body) or i.body}" for i in world.issues), *(c.body for c in world.comments if c.is_instruction)])
     extra = _donegate.scope_extras(changed, text, tree)
     if not extra:
         return None
