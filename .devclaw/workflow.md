@@ -74,3 +74,10 @@ CONSTRAINT: `devclaw/goal/*.py` + `devclaw/prompts/*.md` sat at exactly 1,500
 lines on 2026-11-09, the `GOAL_LAYER_CEILING` in
 `tests/test_goal_layer_stays_readable.py` — ANY net line added to the goal
 layer fails the suite, so a fix there has to pay for itself in the same file.
+
+CONSTRAINT: the no-mistakes `review` gate edits the branch — on 2026-12-01 it
+deleted four green tests from a test-pass-frozen file (`17399fc`, "Drop
+grep-only image tests") and the `document` gate then rewrote the tinyspec to
+match. After every `axi run`, diff the frozen files against the test-pass
+commit and restore their content in a NEW commit on top; never reset or
+force-push, because the pipeline requires its gate commits to stay present.
