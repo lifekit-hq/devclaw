@@ -51,7 +51,7 @@ def _render_ci_logs(world: World) -> str:
     return "\n".join(lines) + "\n"
 
 
-def session_brief(goal: Goal, world: World, last: "Task | None") -> str:
+def session_brief(goal: Goal, world: World, last: "Task | None", refused: str = "") -> str:
     pr = world.pr
     pr_line = "none yet — the first delivery opens it" if pr.state == "none" else f"{pr.url} ({pr.state}, head {pr.head_sha[:10]})"
     ci_line = f"{pr.ci}" + (f" — {pr.ci_detail}" if pr.ci_detail else "")
@@ -66,6 +66,7 @@ def session_brief(goal: Goal, world: World, last: "Task | None") -> str:
         last_exit=last_exit,
         comments=_render_comments(world),
         ci_logs=_render_ci_logs(world),
+        refusal=f"\n## The done-gate refused the delivered head — close these clauses, then propose DONE again\n\n{refused}\n" if refused else "",
         mention=_config.mention(), diagnosis_hint=_config.diagnosis_hint(),
     )
 

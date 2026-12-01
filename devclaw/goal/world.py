@@ -39,15 +39,19 @@ class World:
     @property
     def last_block_id(self) -> int:
         """The newest devclaw record that stops the goal: a ``block`` comment,
-        or a ``verdict`` that did not achieve."""
+        or a ``verdict`` that did not achieve and that no fix session is answering."""
         ids = [c.id for c in self.records("block")]
-        ids += [c.id for c in self.records("verdict") if c.field("achieved") != "1"]
+        ids += [c.id for c in self.records("verdict") if c.field("achieved") != "1" and c.field("fix") != "1"]
         return max(ids) if ids else 0
 
     @property
     def blocked(self) -> bool:
         """Blocked = a devclaw stop newer than the owner's last instruction."""
         return self.last_block_id > self.last_instruction_id
+
+    def fix_rounds(self) -> int:
+        """Refusals a fix session answered since the owner last spoke: the thread is the counter."""
+        return sum(1 for c in self.records("verdict") if c.field("fix") == "1" and c.id > self.last_instruction_id)
 
     def block_exists(self, *, task_id: str = "", head: str = "") -> bool:
         for c in self.records("block"):

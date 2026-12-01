@@ -24,6 +24,9 @@ PostComment = Callable[[str, int, str], Awaitable[str]]
 Merge = Callable[[str, str, str], Awaitable[tuple[str, str]]]
 Lease = Callable[[str, "str | None", str], Awaitable[str]]
 
+#: fix sessions a NOT-achieved verdict earns before the goal stops for the owner
+FIX_ROUNDS = 2
+
 #: outcomes after which the goal HOLDS its project's lane this tick
 SPAWNING = frozenset({"spawned", "resumed", "gate", "running"})
 
@@ -239,15 +242,27 @@ async def _settle_review(ctx: TickContext, goal: Goal, world: World, review: Tas
         if world.pr.number:
             await ctx.post_comment(goal.repo_url, world.pr.number, body)
         ctx.log(goal.id, f"done-gate: achieved={verdict.achieved} unreadable={verdict.unreadable}")
-        if not verdict.achieved:
+        if verdict.achieved:
+            return await _merge(ctx, goal, world)
+        if not _donegate.fixable(verdict):
             why = verdict.raw_error if verdict.unreadable else verdict.summary
             await _ping(ctx, f"⛔ {goal.id} done-gate refused — {why[:300]}\n{world.pr.url}")
             return "gate unreadable" if verdict.unreadable else "blocked"
-        return await _merge(ctx, goal, world)
+        world = await ctx.world.read(goal)  # the verdict record is now a fact the fix session reads
+        return await _fix_refusal(ctx, goal, world, review, verdict)
     if existing[-1].field("achieved") == "1":
         return await _merge(ctx, goal, world)
     # refused, and the goal is not blocked: the owner has answered since
     return None
+
+
+async def _fix_refusal(ctx: TickContext, goal: Goal, world: World, review: Task, verdict: _donegate.Verdict) -> str:
+    """A NOT-achieved verdict is work: a fix session from its unsatisfied clauses, FIX_ROUNDS times, then one block."""
+    clauses = _donegate.unsatisfied(verdict)
+    if world.fix_rounds() > FIX_ROUNDS:
+        return await _block(ctx, goal, world, task_id=review.id, head=world.pr.head_sha, kind="done-gate refused",
+                            text=f"{FIX_ROUNDS} fix rounds did not satisfy the contract. Still unsatisfied:\n\n{clauses}")
+    return await _spawn(ctx, goal, world, "implement_feature", session_brief(goal, world, review, clauses), "spawned")
 
 
 async def _merge_released(ctx: TickContext, world: World) -> bool:
