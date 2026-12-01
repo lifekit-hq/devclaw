@@ -129,6 +129,16 @@ async def test_a_failed_attempt_does_not_respawn_on_the_same_thread(world):
     assert len(sessions) == 3
 
 
+async def test_a_stranger_comment_does_not_respawn_after_a_failed_attempt(world):
+    goal, ctx, thread, sessions, answers, store = world
+    answers.append("no json here")
+    assert await plan_tick(goal, ctx) == "unreadable"
+    thread.say("first!", association="NONE", author="stranger")
+    thread.say("lgtm", association="CONTRIBUTOR", author="bot")
+    assert await plan_tick(store.get_goal("g"), ctx) == "idle"
+    assert len(sessions) == 1
+
+
 async def test_a_failed_post_waits_for_the_thread_to_move(world):
     goal, ctx, thread, sessions, answers, store = world
     thread.post_ok = False

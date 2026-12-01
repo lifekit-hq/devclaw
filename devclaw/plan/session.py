@@ -142,8 +142,10 @@ def write_plan(body: str, plan: Plan) -> str:
 # ---- the tick ----------------------------------------------------------------------
 
 def thread_fingerprint(issue: _gh.Issue, comments: list[_gh.Comment]) -> str:
-    """What a failed attempt saw: the parent body and the comment ids. A new comment or an edit moves it."""
-    return json.dumps({"body": hashlib.sha256(issue.body.encode()).hexdigest(), "comments": [c.id for c in comments]})
+    """What a failed attempt saw: the parent body, devclaw's markers and the answerers' comments.
+    A new answer or an edit moves it; a stranger's comment does not."""
+    seen = [c.id for c in comments if c.marker or c.association.upper() in _ANSWERERS]
+    return json.dumps({"body": hashlib.sha256(issue.body.encode()).hexdigest(), "comments": seen})
 
 
 async def plan_tick(goal: Goal, ctx: PlanContext) -> str:

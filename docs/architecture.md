@@ -40,8 +40,7 @@ drives the tools; the console reads the same state over HTTP.
 The import order is declared in `pyproject.toml` (`[tool.importlinter]`) and
 `lint-imports` fails a new upward edge. Only the goal layer reads GitHub as
 state, with two exceptions. `devclaw/plan/` (beside the goal layer) reads its
-own parent issue's sub-issues and their `blocked_by` edges, so an approval can
-resume. `devclaw/intake.py` (above the goal layer) reads the open `ready`
+own parent issue (body, comments, sub-issues and their `blocked_by` edges). `devclaw/intake.py` (above the goal layer) reads the open `ready`
 issues of registered projects read-only and creates goals only through
 `GoalService.create_goal`.
 
