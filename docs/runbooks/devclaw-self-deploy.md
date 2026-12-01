@@ -50,8 +50,8 @@ two externally-declared seams: the `lifekit-shared` network and the
   price of entity independence), the operator-set
   `DEVCLAW_*` knobs, `DEVCLAW_TOKEN`, and on the cutover host
   `DEVCLAW_STATE_VOLUME=compose_devclaw-state`.
-  **Autonomous intake is switched here and only here:** a
-  `DEVCLAW_AUTONOMOUS_INTAKE=1` line (and optionally
+  **Legacy intake (off; devclaw builds only planned goals) is switched here and only here:** a
+  `DEVCLAW_LEGACY_INTAKE=1` line (and optionally
   `DEVCLAW_INTAKE_PER_PROJECT=<n>`, default 2) in `/srv/devclaw/.env`, then a
   redeploy; the compose fragment forwards both, and unset means off.
 - **The secrets file** the compose fragment declares as its `env_file`

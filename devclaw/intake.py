@@ -1,11 +1,11 @@
-"""Autonomous issue intake (#1075): open ``ready`` issues of active registered
+"""Legacy issue intake (#1075; off since #1084): open ``ready`` issues of active registered
 projects become goals, before every goal-layer sweep.
 
 Deterministic, no judgment: one GitHub search per project; an issue is picked
 only with a ``## Done when`` section, no open blocker and no goal holding it;
 the goal id ``auto-<project>-<n>`` makes a second goal impossible across
 restarts and instances. Every pick and skip is an event under task id
-``intake`` (``get_events("intake")``). Off unless ``DEVCLAW_AUTONOMOUS_INTAKE``.
+``intake`` (``get_events("intake")``). Off unless ``DEVCLAW_LEGACY_INTAKE``.
 """
 
 from __future__ import annotations

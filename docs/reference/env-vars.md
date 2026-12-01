@@ -64,8 +64,8 @@ vars always win over `.env`.
 | `DEVCLAW_GOAL_SESSIONS_PER_DAY` | `8` | The ONE money brake per goal: sessions per UTC day, counted from task rows |
 | `DEVCLAW_MENTION` | `@devclaw` | The handle an issue/PR comment must carry to be an instruction |
 | `DEVCLAW_CI_LOG_TAIL_LINES` | `120` | Lines of a failing CI job's log carried to the session, per check |
-| `DEVCLAW_AUTONOMOUS_INTAKE` | off | Autonomous issue intake: each tick turns open `ready` issues (with `## Done when`, not blocked, not held) of active projects into goals `auto-<project>-<n>` |
-| `DEVCLAW_INTAKE_PER_PROJECT` | `2` | Cap on open autonomous-intake goals per project |
+| `DEVCLAW_LEGACY_INTAKE` | off | Legacy issue intake (#1084; replaces `DEVCLAW_AUTONOMOUS_INTAKE`): each tick turns open `ready` issues (with `## Done when`, not blocked, not held) of active projects into goals `auto-<project>-<n>` |
+| `DEVCLAW_INTAKE_PER_PROJECT` | `2` | Cap on open legacy-intake goals per project |
 | `DEVCLAW_GRAPH_PARALLEL` | `2` | Ready sub-issues of one planned graph in flight at once |
 | `DEVCLAW_GOAL_NOTIFY_URL` | — | Where owner pings go (`{"text": ...}` POST; the notify relay) |
 | `DEVCLAW_SELF_REPO` | — | `owner/name` of devclaw's own repo — the self-deploy target |

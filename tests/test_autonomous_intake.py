@@ -38,7 +38,7 @@ class FakeGitHub:
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("DEVCLAW_AUTONOMOUS_INTAKE", "1")
+    monkeypatch.setenv("DEVCLAW_LEGACY_INTAKE", "1")
     monkeypatch.delenv("DEVCLAW_INTAKE_PER_PROJECT", raising=False)
     store = StateStore(str(tmp_path / "t.db"))
     registry = ProjectRegistry(str(tmp_path / "t.db"))
@@ -118,11 +118,11 @@ async def test_intake_round_robins_projects(env, tmp_path):
 async def test_intake_creates_nothing_when_switched_off_or_outside_the_window(env, monkeypatch):
     store, registry, make = env
     fake, svc = make({7: {"body": DONE, "blocked": 0}})
-    monkeypatch.delenv("DEVCLAW_AUTONOMOUS_INTAKE")
+    monkeypatch.delenv("DEVCLAW_LEGACY_INTAKE")
     assert await _intake(svc, store, registry, fake) == []
     await svc.tick_all()
     assert store.list_goals() == []
-    monkeypatch.setenv("DEVCLAW_AUTONOMOUS_INTAKE", "1")
+    monkeypatch.setenv("DEVCLAW_LEGACY_INTAKE", "1")
     store.set_operator_hold(True, "night off")
     assert await _intake(svc, store, registry, fake) == []
     assert store.list_goals() == []
@@ -176,3 +176,18 @@ async def test_intake_records_a_failed_search_and_a_project_without_workspace(en
     assert {"project": "nows", "reason": "no workspace_dir"} in skipped
     assert any(p.get("project") == "p" and p["reason"].startswith("search failed:")
                and "rate limit" in p["reason"] for p in skipped)
+
+
+@pytest.mark.asyncio
+async def test_legacy_intake_off_still_runs_a_planner_goal(env, monkeypatch):
+    """#1084: no flag creates no goal from an outside ready issue, but a goal
+    the planner made (plan_state ``executing``) is still ticked and runs."""
+    store, registry, make = env
+    monkeypatch.delenv("DEVCLAW_LEGACY_INTAKE")
+    fake, svc = make({7: {"body": DONE, "blocked": 0}, 8: {"body": DONE, "blocked": 0}})
+    store.create_goal(id="plan-g", project_id="p", workspace_dir="/w", repo_url=REPO, objective="o",
+                      issues=[8], branch="goal/plan-g", plan_state="executing", parent_issue=("o/r", 1))
+    await svc.tick_all()
+    assert [g.id for g in store.list_goals()] == ["plan-g"]
+    assert not any(g.id.startswith("auto-") for g in store.list_goals())
+    assert store.get_goal("plan-g").plan_state == "executing"
