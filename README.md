@@ -21,6 +21,46 @@ and the console reads the same state over HTTP. Cognition is `claude` over a Pro
 `ANTHROPIC_API_KEY`, no metered billing**: a stray key is stripped at every
 spawn site rather than honored.
 
+## What it does today
+
+devclaw takes one GitHub issue per goal. A `claude -p` session in the goal's
+treehouse worktree builds one increment, ships it through no-mistakes, and the
+host squash-merges after CI is green on the delivered head and a read-only
+review session confirms every `## Done when` clause. Everything else on this
+page is a tool or a guard around that loop. It also picks up the open `ready`
+issues of registered projects as goals (`devclaw/intake.py`).
+
+## What was proven / not proven
+
+**Proven.** Two PRs merged with no human in the loop in November 2026:
+[#1012](https://github.com/lifekit-hq/devclaw/pull/1012) and
+[#1014](https://github.com/lifekit-hq/devclaw/pull/1014), both on `goal/`
+branches. The done-gate, the quota pause and the zero-token idle tick work as
+described in [`docs/architecture.md`](./docs/architecture.md).
+
+**Not proven.**
+
+- **A trial on 2026-12-01 merged 0 of 2 issues.** Both goals stopped on gaps
+  the issue itself carried: scope not named, an owner-only requirement, an
+  oversized issue.
+- **Planning.** The goal graph was removed on 2026-08-31. Since then one goal
+  is one issue is one coding session. The plan layer of
+  [#1082](https://github.com/lifekit-hq/devclaw/issues/1082) (`devclaw/plan/`)
+  is being built, and its planning session is not yet wired into the tick.
+- **Being better than firstmate.** No head-to-head has been run. Two merges
+  are an anecdote, not a rate.
+- **Unattended nights.** The v0.1 promise was never measured as designed; see
+  [`docs/postmortem.md`](./docs/postmortem.md).
+
+## Direction
+
+devclaw exists only if it is better at development than firstmate. The work
+in [#1082](https://github.com/lifekit-hq/devclaw/issues/1082) adds a goal
+layer: planning sessions, a plan, and a task graph of GitHub sub-issues that
+devclaw executes itself and the console shows end to end. The success measure
+is a scorecard (`devclaw scorecard`): unattended merge rate, issue-to-merge
+time, owner interventions and post-merge reverts.
+
 ## Try it
 
 **The console, in your browser, no install and no token:**
@@ -170,6 +210,7 @@ starts no goal); `doctor`.
 
 - [`docs/INDEX.md`](./docs/INDEX.md) — every doc, its purpose, a currency tag.
 - [`docs/architecture.md`](./docs/architecture.md) — the mental model and the locked contract.
+- [`docs/postmortem.md`](./docs/postmortem.md) — what went wrong, in order, and what changed.
 - [`docs/case-study.md`](./docs/case-study.md) — what it delivered, what failed, what it costs.
 - [`CLAUDE.md`](./CLAUDE.md) — the working contract an agent reads first.
 - [`specs/`](./specs/) — direction memory; v1's forty-five specs are superseded rows in its ledger.
