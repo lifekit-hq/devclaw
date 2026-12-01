@@ -86,3 +86,39 @@ def test_only_an_open_executing_goal_with_a_parent_is_a_plan_goal(store):
     assert is_plan_goal(store.get_goal("g"))
     store.close_goal("g", "achieved")
     assert not is_plan_goal(store.get_goal("g"))
+
+
+async def test_the_sweep_advances_every_plan_goal_and_never_ticks_one_as_coding_work(tmp_path):
+    from devclaw.goal.world import WorldReader
+    from devclaw.intake import IntakeGoalService
+    from devclaw.task_queue import TaskQueue
+
+    store = StateStore(str(tmp_path / "s.db"))
+    for gid, parent in (("crash", 7), ("fine", 8)):
+        store.create_goal(id=gid, project_id="p", workspace_dir=str(tmp_path), repo_url=REPO,
+                          objective="o", issues=[], branch=gid, plan_state="executing",
+                          parent_issue=("o/r", parent))
+
+    class Writer(FakeWriter):
+        async def list_sub_issues(self, repo_url, parent_number):
+            if parent_number == 7:
+                raise RuntimeError("boom")
+            return await super().list_sub_issues(repo_url, parent_number)
+
+    writer = Writer([sub(1, "closed"), sub(2)], {2: {10}})
+    read: list[int] = []
+
+    async def issue(repo_url, n):
+        read.append(n)
+        raise AssertionError("a plan goal was ticked as coding work")
+
+    async def never(req):
+        raise AssertionError("a session ran for a plan goal")
+
+    svc = IntakeGoalService(TaskQueue(store, runner=never), store, plan_writer=writer,
+                            world_reader=WorldReader(issue=issue, credentials=lambda: ()))
+    outcomes = await svc.tick_all()
+
+    assert writer.labelled == [2]
+    assert outcomes == {} and read == []
+    assert store.get_goal("crash").outcome is None and store.get_goal("fine").outcome is None
