@@ -389,7 +389,7 @@ REFUSED = '```json\n{"achieved": false, "clauses": [{"clause": "/health returns 
 GREEN = gh.PrFacts("open", 5, "u", "abc123", ci="green")
 
 
-async def _reviewed(store, goal, ctx, agent_output):
+async def _reviewed(store, goal, ctx, agent_output, failed=False):
     """Drive a goal to a finished review session whose output is ``agent_output``."""
     await tick_goal(goal, ctx(FakeWorld()))
     t = _sessions(store, goal.id)[0]
@@ -398,18 +398,27 @@ async def _reviewed(store, goal, ctx, agent_output):
     await tick_goal(goal, ctx(FakeWorld(pr=GREEN)))
     review = _sessions(store, goal.id)[0]
     store.claim_pending(review.id)
-    store.mark_done(review.id, json.dumps({"agent_output": agent_output}), exit=EXIT_REVIEW)
+    if failed:
+        store.mark_failed(review.id, "the review session moved HEAD", exit=EXIT_REVIEW, result_json=json.dumps({"agent_output": agent_output}))
+    else:
+        store.mark_done(review.id, json.dumps({"agent_output": agent_output}), exit=EXIT_REVIEW)
     return review
 
 
-@pytest.mark.parametrize("output, unreadable", [
-    ("Looks good to me.", "1"),
-    ('```json\n{"achieved": false, "clauses": [{"clause": "c", "satisfied": false, "evidence": "x"}], "question": "which?"}\n```', "0"),
+ACHIEVED = '```json\n{"achieved": true, "clauses": [{"clause": "c", "satisfied": true, "evidence": "x"}]}\n```'
+CONTRADICTORY = '```json\n{"achieved": false, "clauses": [{"clause": "c", "satisfied": true, "evidence": "x"}]}\n```'
+
+
+@pytest.mark.parametrize("output, unreadable, failed", [
+    ("Looks good to me.", "1", False),
+    ('```json\n{"achieved": false, "clauses": [{"clause": "c", "satisfied": false, "evidence": "x"}], "question": "which?"}\n```', "0", False),
+    (ACHIEVED, "1", True),
+    (CONTRADICTORY, "0", False),
 ])
-async def test_an_unreadable_or_questioning_verdict_stops_the_goal(harness, output, unreadable):
+async def test_an_unreadable_or_questioning_verdict_stops_the_goal(harness, output, unreadable, failed):
     """No fix session without readable, answerable clauses: only the owner's answer wakes the goal."""
     store, queue, rec, goal, ctx = harness
-    review = await _reviewed(store, goal, ctx, output)
+    review = await _reviewed(store, goal, ctx, output, failed)
     assert (await tick_goal(goal, ctx(FakeWorld(pr=GREEN)))) in ("blocked", "gate unreadable")
     assert rec.merges == [] and f"unreadable={unreadable}" in rec.comments[0][1] and "fix=0" in rec.comments[0][1]
     record = _comment(30, 5, "v", "verdict", head="abc123", task=review.id, achieved="0", unreadable=unreadable, fix="0")
@@ -419,7 +428,8 @@ async def test_an_unreadable_or_questioning_verdict_stops_the_goal(harness, outp
     assert await tick_goal(store.get_goal(goal.id), ctx(answered)) == "spawned"
 
 
-async def test_a_not_achieved_verdict_starts_a_fix_session_then_stops_after_two_rounds(harness):
+@pytest.mark.parametrize("exit_", [EXIT_DONE, "NOTHING", "DELIVERED"])
+async def test_a_not_achieved_verdict_starts_a_fix_session_then_stops_after_two_rounds(harness, exit_):
     """A refusal is work, never an idle goal: the fix session's brief lists the unsatisfied
     clauses; the third refusal stops with what remains."""
     store, queue, rec, goal, ctx = harness
@@ -430,7 +440,7 @@ async def test_a_not_achieved_verdict_starts_a_fix_session_then_stops_after_two_
     assert "/health returns 200" in fix.goal and "route missing" in fix.goal and "docs updated" not in fix.goal
     assert "BEGIN UNTRUSTED REFUSED CLAUSES" in fix.goal
     store.claim_pending(fix.id)
-    store.mark_done(fix.id, "{}", pr_url="u", exit=EXIT_DONE)
+    store.mark_done(fix.id, "{}", pr_url="u", exit=exit_)
     refusal = _comment(29, 5, "v", "verdict", head="abc123", task=review.id, achieved="0", unreadable="0", fix="1")
     assert await tick_goal(store.get_goal(goal.id), ctx(FakeWorld(pr=GREEN, comments=[refusal]))) == "blocked"
     assert "without moving the head" in rec.comments[-1][1]

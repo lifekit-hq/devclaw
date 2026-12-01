@@ -14,7 +14,7 @@ from typing import Awaitable, Callable, Optional
 
 from .. import config as _config
 from ..engine.workspace import lease_goal_checkout, remove_goal_checkout
-from ..state_store import EXIT_BLOCKED, EXIT_DONE, EXIT_INTERRUPTED, EXIT_REVIEW, Goal, StateStore, Task
+from ..state_store import EXIT_BLOCKED, EXIT_DELIVERED, EXIT_DONE, EXIT_INTERRUPTED, EXIT_NOTHING, EXIT_REVIEW, Goal, StateStore, Task
 from . import blast as _blast, donegate as _donegate, github as _gh
 from .notify import Notifier
 from .prompts import review_brief, session_brief
@@ -185,10 +185,10 @@ async def tick_goal(goal: Goal, ctx: TickContext) -> str:
             achieved = [v for v in verdicts if v.field("achieved") == "1"]
             if achieved:
                 return await _merge(ctx, goal, world)
-            if any(v.field("fix") == "1" and v.id > world.last_instruction_id for v in verdicts):
-                return await _block(ctx, goal, world, task_id=last.id, head=head, kind="done-gate refused",
-                                    text="the fix session ended DONE without moving the head, so the refusal above still stands")
         # conflicting / infra_broken / red-already-blocked: the world moved — fall through
+
+    if last is not None and last.exit in (EXIT_DONE, EXIT_NOTHING, EXIT_DELIVERED) and any(v.field("fix") == "1" and v.id > world.last_instruction_id for v in world.verdicts_for_head(head)):
+        return await _block(ctx, goal, world, task_id=last.id, head=head, kind="done-gate refused", text="the fix session ended without moving the head, so the refusal above still stands")
 
     if goal.last_seen_json == world.fingerprint_json():
         return "idle"

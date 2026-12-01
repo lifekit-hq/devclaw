@@ -91,8 +91,8 @@ def scope_extras(changed: "tuple[str, ...]", text: str, tree: "frozenset[str]") 
 
 
 def fixable(verdict: Verdict) -> bool:
-    """A refusal a session can act on: readable, not achieved, no question for the owner."""
-    return not (verdict.achieved or verdict.unreadable or verdict.question)
+    """A refusal a session can act on: readable, not achieved, no question for the owner, a clause to fix."""
+    return not (verdict.achieved or verdict.unreadable or verdict.question) and bool(unsatisfied(verdict))
 
 
 def unsatisfied(verdict: Verdict) -> str:
