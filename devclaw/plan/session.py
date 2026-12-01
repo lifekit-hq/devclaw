@@ -111,7 +111,7 @@ def _rounds_text(comments: list[_gh.Comment]) -> str:
     """Each round's questions with the owner replies that followed it."""
     out: list[str] = []
     for c in comments:
-        if c.marker == "plan_round":
+        if c.marker == "plan_round" and c.association.upper() in _ANSWERERS:
             out.append(f"### Round {c.field('n')} — questions\n" + fence_untrusted(f"ROUND {c.field('n')}", _gh.MARKER_RE.sub("", c.body).strip()))
         elif out and not c.marker and c.association.upper() in _ANSWERERS:
             out.append(f"### Owner reply ({c.author})\n" + fence_untrusted(f"REPLY {c.id}", c.body.strip()))
@@ -134,7 +134,7 @@ def write_plan(body: str, plan: Plan) -> str:
                 "Out of scope": bullets(plan.out_of_scope), "Done when": bullets(plan.done_when)}
     for h, text in sections.items():
         block = f"## {h}\n{text}\n"
-        pat = re.compile(rf"^##[ \t]+{re.escape(h)}[ \t]*\n.*?(?=^#{{1,2}}[ \t]|\Z)", re.S | re.M | re.I)
+        pat = re.compile(rf"^##[ \t]+{re.escape(h)}[ \t]*(?:\r?\n|\Z).*?(?=^#{{1,2}}[ \t]|\Z)", re.S | re.M | re.I)
         body = pat.sub(lambda _m: block + "\n", body, count=1) if pat.search(body) else body.rstrip() + "\n\n" + block
     return body.rstrip() + "\n"
 
@@ -142,9 +142,9 @@ def write_plan(body: str, plan: Plan) -> str:
 # ---- the tick ----------------------------------------------------------------------
 
 def thread_fingerprint(issue: _gh.Issue, comments: list[_gh.Comment]) -> str:
-    """What a failed attempt saw: the parent body, devclaw's markers and the answerers' comments.
+    """What a failed attempt saw: the parent body and the answerers' comments (devclaw's own records included).
     A new answer or an edit moves it; a stranger's comment does not."""
-    seen = [c.id for c in comments if c.marker or c.association.upper() in _ANSWERERS]
+    seen = [c.id for c in comments if c.association.upper() in _ANSWERERS]
     return json.dumps({"body": hashlib.sha256(issue.body.encode()).hexdigest(), "comments": seen})
 
 
@@ -162,7 +162,7 @@ async def plan_tick(goal: Goal, ctx: PlanContext) -> str:
         comments = await ctx.list_comments(repo_url, number)
     except _gh.IssueError:
         return "read failed"  # a failed read is not "no comments": it would repost round 1
-    rounds = [c for c in comments if c.marker == "plan_round"]
+    rounds = [c for c in comments if c.marker == "plan_round" and c.association.upper() in _ANSWERERS]
     if rounds and not _replies(comments, rounds[-1].id):
         return "waiting"  # the questions are out; the owner has not answered
     seen = thread_fingerprint(issue, comments)
