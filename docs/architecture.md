@@ -40,7 +40,8 @@ drives the tools; the console reads the same state over HTTP.
 The import order is declared in `pyproject.toml` (`[tool.importlinter]`) and
 `lint-imports` fails a new upward edge. Only the goal layer reads GitHub as
 state, with two exceptions. `devclaw/plan/` (beside the goal layer) reads its
-own parent issue (body, comments, sub-issues and their `blocked_by` edges).
+own parent issue (body, comments, sub-issues and their `blocked_by` edges), so an
+approval can resume and an executing plan can advance as sub-issues close.
 `devclaw/intake.py` (above the goal layer) reads the open `ready` issues of
 registered projects read-only and creates goals only through
 `GoalService.create_goal`.
@@ -48,7 +49,9 @@ registered projects read-only and creates goals only through
 ### The tick rule
 
 Every `DEVCLAW_GOAL_TICK_SECONDS` (default 15 min), and at once when a session
-settles or a webhook arrives, for every open goal (`devclaw/goal/tick.py`):
+settles or a webhook arrives, for every open goal (`devclaw/goal/tick.py`) —
+except a plan goal (one with a parent issue), which `devclaw/plan/advance.py`
+advances instead and which never spawns a session:
 
 1. A session running for the goal → nothing. Dispatch held (quota pause,
    operator hold, run window) → nothing. Sessions today ≥ the cap → nothing.
@@ -365,7 +368,7 @@ devclaw/task_queue.py · queue/settle.py · queue/admission.py
 devclaw/engine/      claude.py · practices.py (size, tests first, one mutation) · stub.py · workspace.py
 devclaw/skills/      the worker-kind instructions the engine prepends (_common.md, _writes-code/, <kind>/, craft/)
 devclaw/state_store/ core.py · schema.py · rows.py · control.py · events.py · goals.py · preferences.py
-devclaw/plan/        lint.py (four checks a drafted sub-issue passes before it is filed; pure, #1086) · approve.py + writer.py (files the linted graph as sub-issues + blocked_by edges, resumable from the parent's marked sub-issues, labels leaves ready last, planned → executing, #1089) · session.py + plan.md (one planning tick for a `clarifying` goal: numbered question rounds on the parent issue, the owner reply read as answers, the plan written into the parent body, then `planned`; an unanswered round, or a thread a failed attempt already saw, spawns no session; not yet wired into the tick, #1087)
+devclaw/plan/        lint.py (four checks a drafted sub-issue passes before it is filed; pure, #1086) · approve.py + writer.py (files the linted graph as sub-issues + blocked_by edges, resumable from the parent's marked sub-issues, labels leaves ready last, planned → executing, #1089) · advance.py (each sweep: labels an open sibling ready once its blockers close; the last close closes the parent and the goal, #1090) · session.py + plan.md (one planning tick for a `clarifying` goal: numbered question rounds on the parent issue, the owner reply read as answers, the plan written into the parent body, then `planned`; an unanswered round, or a thread a failed attempt already saw, spawns no session; not yet wired into the tick, #1087)
 devclaw/loom/        limits.py · untrusted.py
 devclaw/credentials.py · probes.py · config.py · project_registry.py · doctor/ · cli.py · envelopes.py (read-only `devclaw tasks --json` export of open goals and tasks, #1061)
                      · intake.py (autonomous issue intake before each goal sweep, off unless `DEVCLAW_AUTONOMOUS_INTAKE`, #1075)

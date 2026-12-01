@@ -17,6 +17,7 @@ from . import config as _config
 from .dispatch_gate import operator_block
 from .goal import github as _gh
 from .goal.service import GoalService
+from .plan.advance import advance as advance_plan, is_plan_goal
 from .state_store import _now_ms
 
 INTAKE_TASK_ID = "intake"
@@ -115,8 +116,9 @@ class IntakeGoalService(GoalService):
     """The goal service with intake run before each sweep. Intake failures
     never stop the sweep."""
 
-    def __init__(self, *args, intake_search=search_ready, intake_post=_gh.post_comment, **kwargs) -> None:
+    def __init__(self, *args, intake_search=search_ready, intake_post=_gh.post_comment, plan_writer=None, **kwargs) -> None:
         super().__init__(*args, **kwargs)
+        self._plan_writer = plan_writer
         self._intake_search = intake_search
         self._intake_post = intake_post
 
@@ -127,7 +129,17 @@ class IntakeGoalService(GoalService):
         except Exception as exc:  # noqa: BLE001
             import sys
             sys.stderr.write(f"intake: pass crashed: {exc!r}\n")
+        await self._advance_plans()
         return await super().tick_all()
+
+    async def _advance_plans(self) -> None:
+        for g in self._store.list_goals(open_only=True):
+            if is_plan_goal(g):
+                try:
+                    await advance_plan(self._store, g, self._plan_writer)
+                except Exception as exc:  # noqa: BLE001 — one plan never stops the sweep
+                    import sys
+                    sys.stderr.write(f"intake: plan {g.id} advance crashed: {exc!r}\n")
 
 
 __all__ = ["IntakeGoalService", "run_intake", "search_ready", "goal_id_for"]
