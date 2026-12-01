@@ -37,8 +37,8 @@ class Finding:
     message: str
 
 
-# A done-when item is checkable when it names something a command or test can
-# observe; a vague quality word with no such anchor is not.
+# A done-when item is checkable when it has no vague quality word and names
+# something a command or test can observe.
 _VAGUE = re.compile(
     r"\b(works?|well|good|nice|proper(ly)?|clean(er)?|better|robust|improved?|"
     r"reasonable|intuitive|seamless(ly)?|polished|solid|appropriate(ly)?)\b",
@@ -70,7 +70,7 @@ _NOT_CODEABLE: list[tuple[re.Pattern[str], str]] = [
     ),
 ]
 
-_VAGUE_SCOPE = {"", ".", "./", "*", "**", "/", "repo", "repository", "everything",
+_VAGUE_SCOPE = {"", ".", "./", "/", "repo", "repository", "everything",
                 "the whole repo", "whole repo", "tbd", "n/a", "none"}
 
 
@@ -78,31 +78,58 @@ def _check_checkable(draft: Draft) -> list[Finding]:
     items = [i.strip() for i in draft.done_when if i.strip()]
     if not items:
         return [Finding(RULE_CHECKABLE, "no `Done when` items")]
-    return [
-        Finding(RULE_CHECKABLE, f"not checkable: {item!r}")
-        for item in items
-        if _VAGUE.search(item) and not _ANCHOR.search(item)
-    ]
+    found: list[Finding] = []
+    for item in items:
+        vague = _VAGUE.search(item)
+        if vague:
+            found.append(Finding(RULE_CHECKABLE, f"vague word {vague.group(0)!r}: {item!r}"))
+        elif not _ANCHOR.search(item):
+            found.append(Finding(RULE_CHECKABLE, f"names nothing observable: {item!r}"))
+    return found
 
 
 def _check_codeable(draft: Draft) -> list[Finding]:
     texts = [draft.title, *draft.done_when, draft.body]
     found: list[Finding] = []
     for pattern, why in _NOT_CODEABLE:
-        hit = next((t for t in texts if pattern.search(t)), None)
-        if hit is not None:
-            found.append(Finding(RULE_CODEABLE, f"{why}: {hit.strip()[:80]!r}"))
+        match = next((m for m in (pattern.search(t) for t in texts) if m), None)
+        if match is not None:
+            text = match.string
+            context = text[max(0, match.start() - 20) : match.end() + 20].strip()
+            found.append(Finding(RULE_CODEABLE, f"{why}: {context!r}"))
     return found
 
 
-def _area(path: str) -> str:
-    parts = [p for p in path.strip().strip("/").split("/") if p]
-    if not parts:
-        return ""
-    # A package and its tests are one area: devclaw/plan and tests/plan.
-    if parts[0] in ("devclaw", "tests") and len(parts) > 1:
-        return parts[1].removesuffix(".py").removeprefix("test_")
-    return parts[0]
+_NEUTRAL_AREAS = {"config", "__init__"}
+
+
+def _parts(path: str) -> list[str]:
+    return [p for p in path.strip().strip("/").split("/") if p]
+
+
+def _areas(scope: list[str]) -> set[str]:
+    """Areas a scope touches: the first segment under ``devclaw/`` (package or
+    module stem); ``tests/<dir>/`` maps to ``<dir>`` and a flat
+    ``tests/test_<x>.py`` to the devclaw area that prefixes ``<x>``."""
+    code: set[str] = set()
+    tests: set[str] = set()
+    other: set[str] = set()
+    for path in scope:
+        parts = _parts(path)
+        if len(parts) > 1 and parts[0] == "devclaw":
+            code.add(parts[1].removesuffix(".py"))
+        elif len(parts) > 1 and parts[0] == "tests":
+            tests.add(parts[1])
+        elif parts:
+            other.add(parts[0])
+    for name in tests:
+        if not name.endswith(".py"):
+            code.add(name)
+            continue
+        stem = name.removesuffix(".py").removeprefix("test_")
+        owners = [a for a in code if stem == a or stem.startswith(a + "_")]
+        code.add(max(owners, key=len) if owners else stem)
+    return (code | other) - _NEUTRAL_AREAS
 
 
 def _check_size(draft: Draft) -> list[Finding]:
@@ -110,10 +137,12 @@ def _check_size(draft: Draft) -> list[Finding]:
     n = len([i for i in draft.done_when if i.strip()])
     if n > MAX_ACCEPTANCE_ITEMS:
         found.append(Finding(RULE_SIZE, f"{n} acceptance items, max {MAX_ACCEPTANCE_ITEMS}"))
-    areas = {_area(p) for p in draft.scope if _area(p)}
+    areas = _areas(draft.scope)
     if len(areas) > 1:
         found.append(Finding(RULE_SIZE, f"spans {len(areas)} areas: {', '.join(sorted(areas))}"))
-    if draft.est_changed_lines is not None and draft.est_changed_lines > MAX_CHANGED_LINES:
+    if draft.est_changed_lines is None:
+        found.append(Finding(RULE_SIZE, "size not estimated"))
+    elif draft.est_changed_lines > MAX_CHANGED_LINES:
         found.append(
             Finding(RULE_SIZE, f"~{draft.est_changed_lines} changed lines, max ~{MAX_CHANGED_LINES}")
         )
@@ -129,7 +158,7 @@ def _check_scope(draft: Draft) -> list[Finding]:
     return [
         Finding(RULE_SCOPE, f"scope is not a path: {p!r}")
         for p in entries
-        if p.lower() in _VAGUE_SCOPE or not re.search(r"[/.]", p)
+        if p.lower() in _VAGUE_SCOPE or "*" in p or not re.search(r"[/.]", p)
     ]
 
 
