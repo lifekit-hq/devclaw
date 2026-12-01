@@ -211,8 +211,16 @@ async def test_without_legacy_intake_only_a_plan_goals_sub_issues_become_goals(e
     assert await run_intake(svc, registry, store, search=search, post_comment=fake.post,
                             sub_issues=sub_issues) == ["auto-p-8"]
     assert store.get_goal("auto-p-7") is None
+    async def no_pr(repo_url, branch):
+        return gh.PrFacts(state="none")
+
+    async def no_comments(repo_url, n):
+        return []
+
+    world = fake.reader()
+    world.pr, world.comments = no_pr, no_comments  # never fall through to the real gh
     sweep = GoalService(TaskQueue(store, runner=never_runs), store, project_registry=registry,
-                        world_reader=fake.reader(), post_comment=fake.post, lease=_lease_in_place)
+                        world_reader=world, post_comment=fake.post, lease=_lease_in_place)
     await sweep.tick_all()
     assert [g.id for g in store.list_goals(open_only=True)] == ["plan-g", "auto-p-8"]
     assert len(store.list_tasks(parent_goal_id="auto-p-8", limit=10)) == 1
