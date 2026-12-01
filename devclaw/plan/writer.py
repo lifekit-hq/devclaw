@@ -101,3 +101,16 @@ async def add_label(repo_url: str, number: int, label: str) -> bool:
         return False
     rc, _ = await gh("api", f"repos/{slug}/issues/{number}/labels", "-f", f"labels[]={label}")
     return rc == 0
+
+
+async def close_unplanned(repo_url: str, number: int, comment: str) -> bool:
+    """Close an issue as "not planned" with a one-line comment."""
+    slug = owner_repo(repo_url)
+    if not slug:
+        return False
+    rc, _ = await gh("api", f"repos/{slug}/issues/{number}/comments", "-f", f"body={comment}")
+    if rc != 0:
+        return False
+    rc, _ = await gh("api", "-X", "PATCH", f"repos/{slug}/issues/{number}",
+                     "-f", "state=closed", "-f", "state_reason=not_planned")
+    return rc == 0

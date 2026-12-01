@@ -26,6 +26,7 @@ class FakeWriter:
 
     def __init__(self):
         self.issues, self.subs, self.blocks, self.fail = {}, [], set(), set()
+        self.closed = set()
 
     def _ok(self, verb):
         return verb not in self.fail
@@ -63,6 +64,16 @@ class FakeWriter:
             return False
         self.issues[number]["labels"].add(label)
         return True
+
+    async def close_unplanned(self, repo_url, number, comment):
+        if not self._ok("close"):
+            return False
+        self.closed.add(number)
+        return True
+
+    def open_with_marker(self, key):
+        return [n for n, i in self.issues.items()
+                if f"key={key} " in i["body"] and n not in self.closed]
 
     def labelled(self):
         return {n for n, i in self.issues.items() if "ready" in i["labels"]}
@@ -133,9 +144,18 @@ async def test_a_failed_filing_retries_without_duplicates_or_early_ready(store, 
     again = await approve(store, "g", GRAPH, w)
     assert again.approved
     assert sorted(i["title"] for i in w.issues.values()).count("Second") == 1
+    assert len(w.open_with_marker("a")) == 1 and len(w.open_with_marker("b")) == 1
     assert w.labelled() == {n for n, i in w.issues.items() if i["title"] == GOOD.title and n in w.subs}
     assert w.blocks == {(again.issues["b"], again.issues["a"] * 10)}
     assert store.get_goal("g").plan_state == "executing"
+
+
+async def test_a_failed_close_of_the_unlinked_draft_still_fails_approval(store):
+    w = FakeWriter()
+    w.fail.update({"link", "close"})
+    first = await approve(store, "g", GRAPH, w)
+    assert not first.approved and w.closed == set() and w.labelled() == set()
+    assert store.get_goal("g").plan_state == "planned"
 
 
 async def test_retry_reuses_what_the_parent_already_holds(store):

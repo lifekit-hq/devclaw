@@ -15,6 +15,7 @@ whole graph exists, so intake never sees a half-filed plan.
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, field
 from typing import Optional, Protocol
@@ -23,6 +24,8 @@ from devclaw.goal import github as gh
 from devclaw.plan import writer as w
 from devclaw.plan.lint import Draft, Finding, lint
 from devclaw.state_store import StateStore
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -54,6 +57,7 @@ class IssueWriter(Protocol):
     async def add_label(self, repo_url: str, number: int, label: str) -> bool: ...
     async def add_sub_issue(self, repo_url: str, parent_number: int, child_id: int) -> bool: ...
     async def add_blocked_by(self, repo_url: str, number: int, blocker_id: int) -> bool: ...
+    async def close_unplanned(self, repo_url: str, number: int, comment: str) -> bool: ...
 
 
 class GitHubWriter:
@@ -64,6 +68,7 @@ class GitHubWriter:
     list_sub_issues = staticmethod(w.list_sub_issues)
     list_blocked_by = staticmethod(w.list_blocked_by)
     add_label = staticmethod(w.add_label)
+    close_unplanned = staticmethod(w.close_unplanned)
 
 
 def render_body(goal_id: str, parent: int, key: str, draft: Draft) -> str:
@@ -140,6 +145,12 @@ async def approve(store: StateStore, goal_id: str, planned: list[PlannedIssue],
         if issue is None:
             return fail(f"could not file {p.key!r}")
         if not await writer.add_sub_issue(repo, parent, issue.node_id):
+            # Accepted residual risk: if the process dies between create and
+            # link, an unlabelled, unlinked issue can remain; it never carries
+            # ``ready``, so intake cannot pick it up.
+            note = f"Closed: could not link it under #{parent}; approval will file it again."
+            if not await writer.close_unplanned(repo, issue.number, note):
+                log.warning("could not close unlinked draft #%s of %s", issue.number, goal_id)
             return fail(f"filed #{issue.number} but could not link it under #{parent}")
         filed[p.key] = issue
     for p in planned:
