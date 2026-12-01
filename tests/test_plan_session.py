@@ -1,0 +1,136 @@
+"""The planning stage (#1087): a clarifying goal asks one numbered round on the
+parent issue, reads the owner's reply as the answers, then writes the plan into
+the parent body and moves to ``planned``. A pending round costs zero sessions."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from devclaw.goal import github as _gh
+from devclaw.plan import PlanContext, plan_tick
+from devclaw.plan.session import MAX_ROUNDS
+from devclaw.state_store import StateStore
+
+REPO = "lifekit-hq/devclaw"
+QUESTIONS = {"questions": [{"question": "Which store?", "recommended": "sqlite"},
+                           {"question": "Which API?", "recommended": "REST"}]}
+PLAN = {"plan": {"goal": "Ship it", "decisions": ["sqlite"], "out_of_scope": ["ui"], "done_when": ["`pytest` passes"]}}
+
+
+def _out(obj) -> str:
+    return "thinking...\n```json\n" + json.dumps(obj) + "\n```"
+
+
+class Thread:
+    """A fake parent issue: its body, its comments, and the verbs on them."""
+
+    def __init__(self, body="Build a thing.\n\n## Done when\n- old"):
+        self.body, self.comments, self.edits = body, [], 0
+
+    def say(self, body, *, association="OWNER", author="denys"):
+        self.comments.append(_gh.Comment(id=len(self.comments) + 1, number=1087, author=author, body=body, url="",
+                                         created_at="", association=association,
+                                         **dict(zip(("marker", "marker_fields"), _gh.parse_marker(body)))))
+
+    async def fetch_issue(self, repo_url, number):
+        return _gh.Issue(number=number, title="Parent", body=self.body, state="open")
+
+    async def list_comments(self, repo_url, number):
+        return list(self.comments)
+
+    async def post_comment(self, repo_url, number, body):
+        self.say(body, association="OWNER", author="devclaw")
+        return "url"
+
+    async def edit_body(self, repo_url, number, body):
+        self.body, self.edits = body, self.edits + 1
+        return True
+
+
+@pytest.fixture()
+def world(tmp_path):
+    store = StateStore(str(tmp_path / "p.db"))
+    goal = store.create_goal(id="g", project_id="p", workspace_dir="/ws", repo_url=f"https://github.com/{REPO}",
+                             objective="o", issues=[1087], branch="goal/g", parent_issue=(REPO, 1087))
+    thread, sessions, answers = Thread(), [], []
+
+    async def run(prompt):
+        sessions.append(prompt)
+        return answers.pop(0)
+
+    ctx = PlanContext(store, run, thread.fetch_issue, thread.list_comments, thread.post_comment, thread.edit_body)
+    yield goal, ctx, thread, sessions, answers, store
+    store.close()
+
+
+async def test_a_clarifying_goal_posts_one_numbered_round_with_recommendations(world):
+    goal, ctx, thread, sessions, answers, store = world
+    answers.append(_out(QUESTIONS))
+    assert await plan_tick(goal, ctx) == "asked"
+    [round1] = thread.comments
+    assert round1.marker == "plan_round" and round1.field("n") == "1"
+    assert "1. Which store?" in round1.body and "2. Which API?" in round1.body
+    assert round1.body.count("Recommended:") == 2
+    assert store.get_goal("g").plan_state == "clarifying"
+
+
+async def test_an_unanswered_round_spawns_no_session(world):
+    goal, ctx, thread, sessions, answers, _ = world
+    answers.append(_out(QUESTIONS))
+    await plan_tick(goal, ctx)
+    thread.say("not a reply from the owner", association="NONE", author="stranger")
+    assert await plan_tick(goal, ctx) == "waiting"
+    assert len(sessions) == 1
+
+
+async def test_the_owner_reply_is_read_as_answers_then_the_plan_is_written(world):
+    goal, ctx, thread, sessions, answers, store = world
+    answers.extend([_out(QUESTIONS), _out(PLAN)])
+    await plan_tick(goal, ctx)
+    thread.say("1. yes 2. yes")
+    assert await plan_tick(goal, ctx) == "planned"
+    assert "1. yes 2. yes" in sessions[1] and "Which store?" in sessions[1]
+    for h in ("Goal", "Decisions", "Out of scope", "Done when"):
+        assert f"## {h}\n" in thread.body
+    assert thread.body.count("## Done when") == 1 and "- old" not in thread.body
+    assert "Build a thing." in thread.body and "- `pytest` passes" in thread.body
+    assert store.get_goal("g").plan_state == "planned"
+    assert thread.comments[-1].marker == "plan_written"
+
+
+async def test_another_round_follows_an_answer_that_leaves_gaps(world):
+    goal, ctx, thread, sessions, answers, _ = world
+    answers.extend([_out(QUESTIONS), _out(QUESTIONS)])
+    await plan_tick(goal, ctx)
+    thread.say("1. sqlite")
+    assert await plan_tick(goal, ctx) == "asked"
+    assert thread.comments[-1].field("n") == "2"
+
+
+async def test_an_unreadable_session_posts_nothing_and_moves_nothing(world):
+    goal, ctx, thread, sessions, answers, store = world
+    answers.extend(["no json here", _out({"plan": {"goal": "x"}})])
+    for _ in range(2):
+        assert await plan_tick(goal, ctx) == "unreadable"
+    assert thread.comments == [] and thread.edits == 0 and store.get_goal("g").plan_state == "clarifying"
+
+
+async def test_the_last_round_accepts_only_a_plan(world):
+    goal, ctx, thread, sessions, answers, store = world
+    for i in range(MAX_ROUNDS - 1):
+        answers.append(_out(QUESTIONS))
+        await plan_tick(goal, ctx)
+        thread.say(f"answer {i}")
+    answers.append(_out(QUESTIONS))
+    assert await plan_tick(goal, ctx) == "unreadable"
+    answers.append(_out(PLAN))
+    assert await plan_tick(goal, ctx) == "planned"
+
+
+async def test_only_clarifying_goals_with_a_parent_plan(world):
+    goal, ctx, thread, sessions, answers, store = world
+    store.set_goal_plan_state("g", "planned")
+    assert await plan_tick(store.get_goal("g"), ctx) == "not planning"
+    assert sessions == []
