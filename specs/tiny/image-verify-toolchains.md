@@ -62,14 +62,12 @@ adds the assertion that keeps it true.
 ## Done when
 
 - `deploy/Dockerfile` installs a pinned 10.x .NET SDK and `postgresql-17`, and
-  one `RUN` layer under `USER node` runs the check and nothing else (read in
-  review and proved by the image build; no test greps the Dockerfile).
+  one `RUN` layer under `USER node` runs the check and nothing else
+  (`tests/test_worker_image_verify_toolchains.py`).
 - The check passes on a 10.x SDK with 17 server binaries and refuses a major
   one off in either direction, a missing `dotnet`, and a client-only PostgreSQL
-  with any one of the three server binaries absent
-  (`tests/test_worker_image_verify_toolchains.py`, stub binaries).
-- No Docker CLI or socket reaches the image (read in review); the compose
-  memory limit is unmoved (pinned in the same test file).
-- A runbook names both additions, one line each
-  (`docs/runbooks/worker-image.md`).
+  with any one of the three server binaries absent (same file, stub binaries).
+- No Docker CLI or socket reaches the image; the compose memory limit is
+  unmoved (same file).
+- A runbook names both additions, one line each (same file).
 - `pytest`, `ruff`, `mypy`, `lint-imports` green.

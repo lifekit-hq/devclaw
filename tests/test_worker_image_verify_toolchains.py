@@ -26,6 +26,7 @@ REFUSES a wrong version, rather than merely that some version string is
 mentioned in a Dockerfile, is to run it against stub binaries that report one.
 """
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -35,6 +36,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy"
+DOCKERFILE = DEPLOY / "Dockerfile"
 COMPOSE = DEPLOY / "docker-compose.devclaw.yml"
 
 #: The one build-time toolchain check. Contract (no arguments, POSIX sh):
@@ -44,6 +46,7 @@ COMPOSE = DEPLOY / "docker-compose.devclaw.yml"
 #: message on stderr naming the binary at fault.
 SCRIPT_REL = "deploy/assert-image-toolchains"
 SCRIPT = ROOT / SCRIPT_REL
+SCRIPT_NAME = SCRIPT.name
 
 #: The server binaries a project's verify needs to run its own PostgreSQL —
 #: `initdb` to create the cluster, `pg_ctl` to start it, `postgres` because
@@ -55,6 +58,81 @@ PG_SERVER_BINARIES = ("initdb", "pg_ctl", "postgres")
 #: the CI runner both carry a `dotnet` that would otherwise answer an
 #: "absent binary" case and make the check look like it passed.
 _SHELL_UTILITIES = ("sh", "env", "cat", "cut", "tr", "sed", "grep", "awk", "expr")
+
+
+# --------------------------------------------------------------------------
+# Dockerfile structure: what the image contains and when it is checked
+# --------------------------------------------------------------------------
+def _instructions(text: str) -> list[tuple[str, str]]:
+    """The Dockerfile as (KEYWORD, arguments) pairs, continuations joined."""
+    out: list[tuple[str, str]] = []
+    buf = ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue  # a comment is legal mid-continuation too
+        buf = f"{buf} {line}" if buf else line
+        if buf.endswith("\\"):
+            buf = buf[:-1].rstrip()
+            continue
+        keyword, _, args = buf.partition(" ")
+        out.append((keyword.upper(), args.strip()))
+        buf = ""
+    return out
+
+
+def test_image_carries_dotnet_10_and_the_postgres_17_server_binaries():
+    df = DOCKERFILE.read_text()
+    assert re.search(r"DOTNET_SDK_VERSION=10\.\d", df), (
+        "deploy/Dockerfile must install a pinned 10.x .NET SDK"
+    )
+    assert re.search(r"postgresql[-/]?17\b", df), (
+        "deploy/Dockerfile must install the PostgreSQL 17 server package "
+        f"({'/'.join(PG_SERVER_BINARIES)}), pinned to the major"
+    )
+
+
+def test_the_build_asserts_the_majors_as_the_unprivileged_session_user():
+    """One RUN layer, after the COPY, under `USER node`, running only the check.
+
+    Running only the check (no inline `PATH=...` prefix, no `&&` chain) is the
+    load-bearing part: the binaries have to resolve from the IMAGE's own
+    environment, which is what a session inherits, not from a PATH a build
+    layer widened for itself and dropped.
+    """
+    user, copied, hits = "root", False, []
+    for keyword, args in _instructions(DOCKERFILE.read_text()):
+        if keyword == "USER":
+            user = args.split()[0]
+        elif keyword == "COPY" and SCRIPT_REL in args:
+            copied = True
+        elif keyword == "RUN" and SCRIPT_NAME in args:
+            hits.append((user, copied, args))
+
+    assert hits, f"no RUN layer in deploy/Dockerfile invokes {SCRIPT_REL}"
+    user, copied, args = hits[0]
+    assert copied, (
+        f"the check layer must run a {SCRIPT_REL} COPYed in by name (precedent: "
+        "deploy/chromium-no-sandbox), not one that arrives with the cache-busted "
+        "`COPY . /app` source layer"
+    )
+    assert user == "node", (
+        f"the toolchain check runs as {user!r}; it must run as `node`, the "
+        "unprivileged user every session runs as"
+    )
+    tokens = args.split()
+    assert len(tokens) == 1 and tokens[0].endswith(SCRIPT_NAME), (
+        f"the check layer must run {SCRIPT_NAME} and nothing else, so the "
+        f"binaries resolve from the image's own PATH; got: RUN {args}"
+    )
+
+
+def test_no_docker_cli_reaches_the_image():
+    """The toolchains are IN the image because there is no socket to delegate to."""
+    df = DOCKERFILE.read_text()
+    for token in ("docker-ce", "docker.io", "docker-compose-plugin",
+                  "containerd.io", "get.docker.com", "docker.sock"):
+        assert token not in df, f"deploy/Dockerfile reaches for Docker: {token}"
 
 
 def test_the_container_memory_limit_is_unmoved():
@@ -147,3 +225,22 @@ def test_the_check_refuses_a_client_only_postgres(tmp_path, absent):
     done = _run(tmp_path, versions)
     assert done.returncode != 0, f"the check passed with {absent} missing"
     assert absent in done.stderr + done.stdout
+
+
+# --------------------------------------------------------------------------
+# The runbook: what a reader of the image's contents is told
+# --------------------------------------------------------------------------
+def test_a_runbook_lists_both_image_additions():
+    """One line each, in the runbooks — the image's contents are an operational
+    fact (a stale build is why a preflight fires), not a Dockerfile detail."""
+    runbooks = sorted((ROOT / "docs" / "runbooks").glob("*.md"))
+    assert runbooks
+    listing = [
+        path.name for path in runbooks
+        if re.search(r"\.NET SDK[^\n]*\b10\b|\b10\b[^\n]*\.NET SDK", path.read_text())
+        and re.search(r"PostgreSQL[^\n]*\b17\b", path.read_text())
+    ]
+    assert listing, (
+        "no runbook under docs/runbooks/ names both the .NET SDK 10 and the "
+        "PostgreSQL 17 additions to the image"
+    )
