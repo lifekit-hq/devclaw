@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from datetime import datetime
 from typing import Callable, Optional
 
@@ -10,7 +11,8 @@ from .compute import EXECUTORS, PR, Comment, Scorecard
 
 Gh = Callable[..., str]
 
-_PR_FIELDS = "number,title,author,headRefName,body,createdAt,mergedAt,comments,closingIssuesReferences"
+_LIMIT = 500
+_PR_FIELDS = "number,title,author,headRefName,body,createdAt,mergedAt,comments,reviews,closingIssuesReferences"
 
 
 def _gh(*args: str) -> str:
@@ -33,21 +35,38 @@ def _comments(raw: list[dict]) -> list[Comment]:
     return out
 
 
+def _reviews(raw: list[dict]) -> list[Comment]:
+    return [Comment((r.get("author") or {}).get("login", ""), r.get("body") or "", _ts(r["submittedAt"]))  # type: ignore[arg-type]
+            for r in raw or [] if r.get("submittedAt")]
+
+
+def _same_repo_issue(refs: list[dict], repo: str) -> Optional[int]:
+    for ref in refs:
+        if f"/{repo.lower()}/issues/" in (ref.get("url") or "").lower():
+            return ref["number"]
+    return None
+
+
 def fetch_prs(repo: str, since: str, gh: Gh = _gh) -> list[PR]:
     """Every PR merged on or after ``since`` (YYYY-MM-DD), with its linked issue's comments."""
     raw = json.loads(gh("pr", "list", "--repo", repo, "--state", "merged", "--search", f"merged:>={since}",
-                        "--limit", "500", "--json", _PR_FIELDS) or "[]")
+                        "--limit", str(_LIMIT), "--json", _PR_FIELDS) or "[]")
+    if len(raw) >= _LIMIT:
+        print(f"warning: --limit {_LIMIT} reached; PRs merged earlier in the window are missing", file=sys.stderr)
     prs: list[PR] = []
     for r in raw:
         pr = PR(r["number"], r["title"], (r.get("author") or {}).get("login", ""), r["headRefName"],
                 r.get("body") or "", _ts(r["createdAt"]), _ts(r.get("mergedAt")),  # type: ignore[arg-type]
-                _comments(r.get("comments")))
-        refs = r.get("closingIssuesReferences") or []
-        if refs:
-            issue = json.loads(gh("issue", "view", str(refs[0]["number"]), "--repo", repo,
-                                  "--json", "createdAt,comments"))
-            pr.issue_created_at = _ts(issue["createdAt"])
-            pr.issue_comments = _comments(issue.get("comments"))
+                _comments(r.get("comments")) + _reviews(r.get("reviews")))
+        issue_no = _same_repo_issue(r.get("closingIssuesReferences") or [], repo)
+        if issue_no is not None:
+            try:
+                issue = json.loads(gh("issue", "view", str(issue_no), "--repo", repo, "--json", "createdAt,comments"))
+            except RuntimeError as e:
+                print(f"warning: PR #{pr.number} counted without its issue: {e}", file=sys.stderr)
+            else:
+                pr.issue_created_at = _ts(issue["createdAt"])
+                pr.issue_comments = _comments(issue.get("comments"))
         prs.append(pr)
     return prs
 

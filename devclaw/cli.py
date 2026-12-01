@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from typing import Optional
 
 from . import config as _config
@@ -105,7 +106,11 @@ def _cmd_tasks(args) -> int:
 
 def _cmd_scorecard(args) -> int:
     from .scorecard import compute, fetch_prs, render
-    card = compute(fetch_prs(args.repo, args.since))
+    try:
+        card = compute(fetch_prs(args.repo, args.since))
+    except RuntimeError as e:
+        print(f"scorecard: {e}", file=sys.stderr)
+        return 1
     print(render(card))
     return 0
 
