@@ -99,11 +99,14 @@ class GoalsMixin:
         return moved
 
     def close_goal(self, goal_id: str, outcome: str) -> bool:
-        """Terminal, once: returns False when the goal was already closed."""
+        """Terminal, once: returns False when the goal was already closed.
+        An achieved executing goal moves to ``done`` in the same write."""
         with self._lock:
             cur = self._db.execute(
-                "UPDATE goals SET outcome = ?, closed_at = ? WHERE id = ? AND outcome IS NULL",
-                (outcome, _now_ms(), goal_id),
+                "UPDATE goals SET outcome = ?, closed_at = ?, plan_state = CASE "
+                "WHEN ? = 'achieved' AND plan_state = 'executing' THEN 'done' ELSE plan_state END "
+                "WHERE id = ? AND outcome IS NULL",
+                (outcome, _now_ms(), outcome, goal_id),
             )
             self._commit()
             return cur.rowcount == 1

@@ -105,3 +105,20 @@ def test_migration_backfills_pre_plan_goals_as_executing_or_done(tmp_path):
         assert s.get_goal("open").plan_state == "done"
     finally:
         s.close()
+
+
+@pytest.mark.parametrize(("src", "outcome", "want"), [
+    ("executing", "achieved", "done"),
+    ("executing", "cancelled", "executing"),
+    ("executing", "blocked", "executing"),
+    ("clarifying", "achieved", "clarifying"),
+])
+def test_closing_an_executing_goal_as_achieved_reads_done(store, src, outcome, want):
+    """The migration reads an achieved goal as done; a goal achieved after the
+    upgrade must read the same, and no other close moves the plan state."""
+    _goal(store, src)
+    assert store.close_goal("g", outcome)
+    svc = GoalService(None, store, notifier=NullNotifier(), world_reader=object(), tick_seconds=900)
+    assert svc.get_goal("g")["planState"] == want
+    [listed] = svc.list_goals()
+    assert listed["planState"] == want
