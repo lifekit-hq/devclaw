@@ -2,8 +2,9 @@
 
 Once ``approve`` has filed the graph the goal is ``executing`` and GitHub is
 the state. Each tick reads the parent's sub-issues and their ``blocked_by``
-edges: an open sibling whose blockers are all closed gets the ``ready`` label
-(intake then picks it up as an ordinary goal), and when every sub-issue is
+edges: an open sibling whose blockers are all closed gets the ``ready`` label while
+fewer than ``DEVCLAW_GRAPH_PARALLEL`` siblings carry it (intake then picks it
+up as an ordinary child goal), and when every sub-issue is
 closed the parent is closed and the goal moves to ``done``. Nothing is stored
 beyond the plan state; an unreadable world changes nothing and is retried.
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 import logging
 from typing import Optional, Protocol
 
+from devclaw import config
 from devclaw.goal import github as gh
 from devclaw.plan import writer as w
 from devclaw.state_store import Goal, StateStore
@@ -58,7 +60,10 @@ async def advance(store: StateStore, goal: Goal, writer: AdvanceWriter | None = 
         return "done"
     closed_ids = {s.node_id for s in subs if s.state == "closed"}
     freed = 0
-    for s in open_subs:
+    room = config.graph_parallel() - sum(1 for s in open_subs if gh.READY_LABEL in s.labels)
+    for s in sorted(open_subs, key=lambda s: s.number):
+        if freed >= room:
+            break  # DEVCLAW_GRAPH_PARALLEL sub-issues are already in flight
         if gh.READY_LABEL in s.labels:
             continue
         blockers = await writer.list_blocked_by(repo, s.number)
