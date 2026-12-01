@@ -106,9 +106,9 @@ read-only, and creates goals only through `GoalService.create_goal`.
   store transaction. GitHub carries everything else: devclaw's own records on a
   thread are marked `<!-- devclaw:<kind> … -->` and are never instructions.
 - **No blind retries.** A red CI stops the goal with the fact posted on the
-  thread. A NOT-achieved done-gate verdict gets one bounded correction round
-  whose brief is that verdict's unmet clauses (at most 2 per head lineage),
-  then the goal stops with the fact posted; a blocked goal releases its project lane; only a newer
+  thread. A NOT-achieved done-gate verdict gets a bounded correction round
+  whose brief is that verdict's unmet clauses (at most 2 since the owner last
+  spoke), then the goal stops with the fact posted; a blocked goal releases its project lane; only a newer
   comment mentioning the bot (or `decide`) wakes it. `INTERRUPTED` (stream
   silence, red local verify, a hand-off that did not ship) is followed by a fresh session on the reset goal
   branch; `--resume` is only for a quota-paused row (tree kept) and the

@@ -27,6 +27,6 @@ the goal closes `achieved`, its checkout is removed, the owner is pinged once.
 Refused with readable clauses and no owner question → a fix session whose brief
 lists the unsatisfied clauses, at most two per owner instruction (counted from the
 verdict records on the thread); the third refusal posts one block with what is
-still unsatisfied. Unreadable (including a review that changed its worktree) or
+still unsatisfied; a fix session that ends without moving the head posts that block at once. Unreadable (including a review that changed its worktree) or
 a verdict carrying a question → the goal stops with the findings; the owner
 answers with `decide` or a comment mentioning the bot.
