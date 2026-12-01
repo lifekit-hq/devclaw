@@ -187,9 +187,13 @@ Before a code session's first turn, a repository that drives a browser
 (`playwright.config.*`) on a host whose Chromium cannot load a shared library
 (`ldd`) gets one `Host preflight:` paragraph at the top of its prompt and a
 `Preflight` event; an inconclusive check is silent. The worker image installs
-Playwright's Chromium system libraries as root and carries the .NET SDK that
-finance-sentry's `.devclaw/verify` and lifekit-dashboard's gates run (#987), so
-that preflight fires only on a stale build. Chromium cannot build its own
+Playwright's Chromium system libraries as root and carries the toolchains a
+project's `.devclaw/verify` needs and cannot install — the .NET SDK 10 that
+finance-sentry's `.devclaw/verify` and lifekit-dashboard's gates run (#987) and
+the PostgreSQL 17 server binaries a verify starts its own database with
+(#1080), both majors asserted at build time as `node`
+([runbook](./runbooks/worker-image.md)) — so that preflight fires only on a
+stale build. Chromium cannot build its own
 sandbox in the container (Docker's default seccomp profile withholds user
 namespaces; widening it was refused, ruled 2026-11-06): Playwright's Chromium runs
 because Playwright starts it with `--no-sandbox`, and a browser a test launches
