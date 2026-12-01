@@ -44,7 +44,9 @@ described in [`docs/architecture.md`](./docs/architecture.md).
   the issue itself carried: scope not named, an owner-only requirement, an
   oversized issue.
 - **Planning.** The goal graph was removed on 2026-08-31. Since then one goal
-  is one issue is one coding session, with no plan and no graph.
+  is one issue is one coding session. The plan layer of
+  [#1082](https://github.com/lifekit-hq/devclaw/issues/1082) (`devclaw/plan/`)
+  is being built, and its planning session is not yet wired into the tick.
 - **Being better than firstmate.** No head-to-head has been run. Two merges
   are an anecdote, not a rate.
 - **Unattended nights.** The v0.1 promise was never measured as designed; see
