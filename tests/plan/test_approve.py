@@ -189,3 +189,12 @@ async def test_retry_reuses_what_the_parent_already_holds(store):
     w.fail.clear()
     res = await approve(store, "g", GRAPH, w)
     assert res.approved and w.issues == filed and res.issues == {"a": 100, "b": 101}
+
+
+async def test_approval_labels_at_most_the_parallel_cap_of_leaves(store, monkeypatch):
+    monkeypatch.setenv("DEVCLAW_GRAPH_PARALLEL", "2")
+    w = FakeWriter()
+    graph = [PlannedIssue(k, replace(GOOD, title=k)) for k in "abcd"]
+    res = await approve(store, "g", graph, w)
+    assert res.approved
+    assert w.labelled() == {100, 101}

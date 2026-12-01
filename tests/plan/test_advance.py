@@ -58,6 +58,20 @@ async def test_a_closed_blocker_frees_only_siblings_whose_blockers_are_all_close
     assert not w.parent_closed
 
 
+async def test_a_graph_runs_two_at_a_time_and_never_starts_a_child_with_an_open_blocker(store, monkeypatch):
+    monkeypatch.delenv("DEVCLAW_GRAPH_PARALLEL", raising=False)
+    w = FakeWriter([sub(1), sub(2), sub(3), sub(4)], {4: {30}})  # 4 waits on 3
+    goal = store.get_goal("g")
+    assert await advance(store, goal, w) == "freed 2" and w.labelled == [1, 2]  # cap 2
+    w.subs[1], w.subs[2] = sub(1, labels=["ready"]), sub(2, labels=["ready"])
+    assert await advance(store, goal, w) == "waiting" and w.labelled == [1, 2]
+    w.close(1)
+    assert await advance(store, goal, w) == "freed 1" and w.labelled == [1, 2, 3]
+    w.subs[3] = sub(3, labels=["ready"])
+    w.close(2)
+    assert await advance(store, goal, w) == "waiting" and 4 not in w.labelled  # 3 still open
+
+
 async def test_the_last_close_closes_the_parent_and_the_goal(store):
     w = FakeWriter([sub(1, "closed"), sub(2, "closed")], {})
     assert await advance(store, store.get_goal("g"), w) == "done"

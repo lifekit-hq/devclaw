@@ -99,6 +99,14 @@ def intake_per_project() -> int:
     return int(os.environ.get("DEVCLAW_INTAKE_PER_PROJECT", "2"))
 
 
+def graph_parallel() -> int:
+    """``DEVCLAW_GRAPH_PARALLEL`` — ready sub-issues of one planned graph in flight at once."""
+    try:
+        return max(1, int(os.environ.get("DEVCLAW_GRAPH_PARALLEL", "2")))
+    except ValueError:
+        return 2
+
+
 def goal_tick_seconds() -> int:
     return int(os.environ.get("DEVCLAW_GOAL_TICK_SECONDS", "900"))
 

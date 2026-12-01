@@ -4,7 +4,8 @@
 linted first; any finding blocks the whole approval and nothing is filed.
 Otherwise each draft becomes a sub-issue under the goal's parent, its
 ``blocked_by`` edges are recorded, leaves (drafts with no blockers, the ones
-startable now) are labelled ``ready`` last of all, and the goal moves
+startable now) are labelled ``ready`` last of all, at most
+``DEVCLAW_GRAPH_PARALLEL`` of them (``advance`` frees the rest as slots open), and the goal moves
 ``planned → approved → executing``.
 
 Filing is resumable with no stored state: each body carries a
@@ -21,6 +22,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional, Protocol
 
+from devclaw import config
 from devclaw.goal import github as gh
 from devclaw.plan import writer as w
 from devclaw.plan.lint import Draft, Finding, lint
@@ -169,9 +171,10 @@ async def approve(store: StateStore, goal_id: str, planned: list[PlannedIssue],
             if filed[b].node_id not in have and not await writer.add_blocked_by(
                     repo, filed[p.key].number, filed[b].node_id):
                 return fail(f"could not record #{filed[p.key].number} blocked by #{filed[b].number}")
-    for p in planned:
-        if not p.blocked_by and not await writer.add_label(repo, filed[p.key].number, gh.READY_LABEL):
-            return fail(f"could not label #{filed[p.key].number} {gh.READY_LABEL}")
+    leaves = sorted(filed[p.key].number for p in planned if not p.blocked_by)
+    for number in leaves[:config.graph_parallel()]:
+        if not await writer.add_label(repo, number, gh.READY_LABEL):
+            return fail(f"could not label #{number} {gh.READY_LABEL}")
     store.set_goal_plan_state(goal_id, "approved")
     store.set_goal_plan_state(goal_id, "executing")
     return ApprovalResult(True, issues={k: v.number for k, v in filed.items()})
