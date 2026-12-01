@@ -124,7 +124,7 @@ type = "layers"
 layers = [
     "devclaw.server | devclaw.cli",
     "devclaw.doctor | devclaw.intake",
-    "devclaw.goal",
+    "devclaw.goal : devclaw.plan",
     "devclaw.task_queue : devclaw.queue",
     "devclaw.engine",
     "devclaw.state_store",
