@@ -66,7 +66,7 @@ def session_brief(goal: Goal, world: World, last: "Task | None", refused: str = 
         last_exit=last_exit,
         comments=_render_comments(world),
         ci_logs=_render_ci_logs(world),
-        refusal=f"\n## The done-gate refused the delivered head — close these clauses, then propose DONE again\n\n{refused}\n" if refused else "",
+        refusal=f"\n## The done-gate refused the delivered head — close these clauses, then propose DONE again\n\n{fence_untrusted('REFUSED CLAUSES', refused)}\n" if refused else "",
         mention=_config.mention(), diagnosis_hint=_config.diagnosis_hint(),
     )
 

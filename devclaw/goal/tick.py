@@ -48,9 +48,7 @@ class TickContext:
 
 def _thread_number(goal: Goal, world: World) -> int:
     """Where devclaw records go: the PR when it exists, else the first issue."""
-    if world.pr.number:
-        return world.pr.number
-    return goal.issues[0] if goal.issues else 0
+    return world.pr.number or (goal.issues[0] if goal.issues else 0)
 
 
 async def _ping(ctx: TickContext, text: str) -> None:
@@ -96,8 +94,7 @@ async def _block(ctx: TickContext, goal: Goal, world: World, *, task_id: str, he
                  kind: str, text: str, default: str = "", options: "list[str]" = (),  # type: ignore[assignment]
                  recommended: int = -1) -> str:
     number = _thread_number(goal, world)
-    body = _donegate.render_block(task_id=task_id, head=head, kind=kind, text=text, default=default,
-                                  options=options, recommended=recommended)
+    body = _donegate.render_block(task_id=task_id, head=head, kind=kind, text=text, default=default, options=options, recommended=recommended)
     url = await ctx.post_comment(goal.repo_url, number, body) if number else ""
     ctx.log(goal.id, f"blocked ({kind}): {text[:160]}")
     await _ping(ctx, f"⛔ {goal.id} stopped — {kind}: {text[:300]}"
@@ -188,6 +185,9 @@ async def tick_goal(goal: Goal, ctx: TickContext) -> str:
             achieved = [v for v in verdicts if v.field("achieved") == "1"]
             if achieved:
                 return await _merge(ctx, goal, world)
+            if any(v.field("fix") == "1" and v.id > world.last_instruction_id for v in verdicts):
+                return await _block(ctx, goal, world, task_id=last.id, head=head, kind="done-gate refused",
+                                    text="the fix session ended DONE without moving the head, so the refusal above still stands")
         # conflicting / infra_broken / red-already-blocked: the world moved — fall through
 
     if goal.last_seen_json == world.fingerprint_json():

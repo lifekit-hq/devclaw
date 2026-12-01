@@ -428,6 +428,12 @@ async def test_a_not_achieved_verdict_starts_a_fix_session_then_stops_after_two_
     fix = _sessions(store, goal.id)[0]
     assert fix.kind == "implement_feature" and rec.merges == [] and "fix=1" in rec.comments[0][1]
     assert "/health returns 200" in fix.goal and "route missing" in fix.goal and "docs updated" not in fix.goal
+    assert "BEGIN UNTRUSTED REFUSED CLAUSES" in fix.goal
+    store.claim_pending(fix.id)
+    store.mark_done(fix.id, "{}", pr_url="u", exit=EXIT_DONE)
+    refusal = _comment(29, 5, "v", "verdict", head="abc123", task=review.id, achieved="0", unreadable="0", fix="1")
+    assert await tick_goal(store.get_goal(goal.id), ctx(FakeWorld(pr=GREEN, comments=[refusal]))) == "blocked"
+    assert "without moving the head" in rec.comments[-1][1]
     # the read after posting carries the new record: the count is the thread's, never the host's
     from devclaw.goal.tick import _settle_review
     review = store.get_task(review.id)
