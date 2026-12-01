@@ -14,7 +14,7 @@ from typing import Awaitable, Callable, Optional
 
 from .. import config as _config
 from ..engine.workspace import lease_goal_checkout, remove_goal_checkout
-from ..state_store import EXIT_BLOCKED, EXIT_DONE, EXIT_INTERRUPTED, EXIT_REVIEW, Goal, StateStore, Task
+from ..state_store import EXIT_BLOCKED, EXIT_DELIVERED, EXIT_DONE, EXIT_INTERRUPTED, EXIT_NOTHING, EXIT_REVIEW, Goal, StateStore, Task
 from . import blast as _blast, donegate as _donegate, github as _gh
 from .notify import Notifier
 from .prompts import review_brief, session_brief
@@ -23,6 +23,9 @@ from .world import World, WorldReader
 PostComment = Callable[[str, int, str], Awaitable[str]]
 Merge = Callable[[str, str, str], Awaitable[tuple[str, str]]]
 Lease = Callable[[str, "str | None", str], Awaitable[str]]
+
+#: fix sessions a NOT-achieved verdict earns before the goal stops for the owner
+FIX_ROUNDS = 2
 
 #: outcomes after which the goal HOLDS its project's lane this tick
 SPAWNING = frozenset({"spawned", "resumed", "gate", "running"})
@@ -43,16 +46,9 @@ class TickContext:
         sys.stderr.write(f"goal-layer: {goal_id}: {line}\n")
 
 
-def _utc_day_start_ms(now_ms: int) -> int:
-    day = _dt.datetime.fromtimestamp(now_ms / 1000, tz=_dt.timezone.utc).date()
-    return int(_dt.datetime(day.year, day.month, day.day, tzinfo=_dt.timezone.utc).timestamp() * 1000)
-
-
 def _thread_number(goal: Goal, world: World) -> int:
     """Where devclaw records go: the PR when it exists, else the first issue."""
-    if world.pr.number:
-        return world.pr.number
-    return goal.issues[0] if goal.issues else 0
+    return world.pr.number or (goal.issues[0] if goal.issues else 0)
 
 
 async def _ping(ctx: TickContext, text: str) -> None:
@@ -98,8 +94,7 @@ async def _block(ctx: TickContext, goal: Goal, world: World, *, task_id: str, he
                  kind: str, text: str, default: str = "", options: "list[str]" = (),  # type: ignore[assignment]
                  recommended: int = -1) -> str:
     number = _thread_number(goal, world)
-    body = _donegate.render_block(task_id=task_id, head=head, kind=kind, text=text, default=default,
-                                  options=options, recommended=recommended)
+    body = _donegate.render_block(task_id=task_id, head=head, kind=kind, text=text, default=default, options=options, recommended=recommended)
     url = await ctx.post_comment(goal.repo_url, number, body) if number else ""
     ctx.log(goal.id, f"blocked ({kind}): {text[:160]}")
     await _ping(ctx, f"⛔ {goal.id} stopped — {kind}: {text[:300]}"
@@ -116,7 +111,7 @@ async def tick_goal(goal: Goal, ctx: TickContext) -> str:
     if not open_:
         return "held"
     now = ctx.now_ms()
-    if store.count_goal_tasks_since(goal.id, _utc_day_start_ms(now)) >= _config.sessions_per_day():
+    if store.count_goal_tasks_since(goal.id, now - now % 86_400_000) >= _config.sessions_per_day():
         return "capped"
 
     world = await ctx.world.read(goal)
@@ -192,6 +187,9 @@ async def tick_goal(goal: Goal, ctx: TickContext) -> str:
                 return await _merge(ctx, goal, world)
         # conflicting / infra_broken / red-already-blocked: the world moved — fall through
 
+    if last is not None and last.exit in (EXIT_DONE, EXIT_NOTHING, EXIT_DELIVERED) and any(v.field("fix") == "1" and v.id > world.last_instruction_id for v in world.verdicts_for_head(head)):
+        return await _block(ctx, goal, world, task_id=last.id, head=head, kind="done-gate refused", text="the fix session ended without moving the head, so the refusal above still stands")
+
     if goal.last_seen_json == world.fingerprint_json():
         return "idle"
     return await _spawn(ctx, goal, world, "implement_feature", session_brief(goal, world, last), "spawned")
@@ -239,11 +237,18 @@ async def _settle_review(ctx: TickContext, goal: Goal, world: World, review: Tas
         if world.pr.number:
             await ctx.post_comment(goal.repo_url, world.pr.number, body)
         ctx.log(goal.id, f"done-gate: achieved={verdict.achieved} unreadable={verdict.unreadable}")
-        if not verdict.achieved:
+        if verdict.achieved:
+            return await _merge(ctx, goal, world)
+        if not _donegate.fixable(verdict):
             why = verdict.raw_error if verdict.unreadable else verdict.summary
             await _ping(ctx, f"⛔ {goal.id} done-gate refused — {why[:300]}\n{world.pr.url}")
             return "gate unreadable" if verdict.unreadable else "blocked"
-        return await _merge(ctx, goal, world)
+        # a NOT-achieved verdict is work: a fix session from its unsatisfied clauses, FIX_ROUNDS times, then one block
+        world, clauses = await ctx.world.read(goal), _donegate.unsatisfied(verdict)  # the read carries the new record
+        if world.fix_rounds() > FIX_ROUNDS:
+            return await _block(ctx, goal, world, task_id=review.id, head=world.pr.head_sha, kind="done-gate refused",
+                                text=f"{FIX_ROUNDS} fix rounds did not satisfy the contract. Still unsatisfied:\n\n{clauses}")
+        return await _spawn(ctx, goal, world, "implement_feature", session_brief(goal, world, review, clauses), "spawned")
     if existing[-1].field("achieved") == "1":
         return await _merge(ctx, goal, world)
     # refused, and the goal is not blocked: the owner has answered since

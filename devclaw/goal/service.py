@@ -31,7 +31,6 @@ class GoalService:
         if notifier is None:
             url = _config.goal_notify_url()
             notifier = HttpNotifier(url) if url else NullNotifier()
-        self._notifier = notifier
         if world_reader is None:
             from ..probes import green_credentials
             world_reader = WorldReader(credentials=green_credentials)
@@ -158,10 +157,13 @@ class GoalService:
         self.poke()
         return self.get_goal(goal.id)
 
-    async def cancel_goal(self, goal_id: str) -> dict:
-        goal = self._store.get_goal(goal_id)
-        if goal is None:
+    def _goal(self, goal_id: str) -> Goal:
+        if (goal := self._store.get_goal(goal_id)) is None:
             raise KeyError(goal_id)
+        return goal
+
+    async def cancel_goal(self, goal_id: str) -> dict:
+        goal = self._goal(goal_id)
         if not goal.open:
             return {**self.get_goal(goal_id), "note": f"already {goal.outcome}"}
         for t in self._store.list_tasks(parent_goal_id=goal_id, limit=5):
@@ -174,9 +176,7 @@ class GoalService:
     async def decide(self, goal_id: str, text: str) -> dict:
         """The owner's verb: an instruction on the goal's thread, recorded as
         a Decision. The next tick sees a newer instruction and spawns."""
-        goal = self._store.get_goal(goal_id)
-        if goal is None:
-            raise KeyError(goal_id)
+        goal = self._goal(goal_id)
         if not goal.open:
             raise ValueError(f"goal {goal_id!r} is {goal.outcome}")
         text = (text or "").strip()
@@ -195,9 +195,7 @@ class GoalService:
     # ---- reads --------------------------------------------------------
 
     def get_goal(self, goal_id: str) -> dict:
-        goal = self._store.get_goal(goal_id)
-        if goal is None:
-            raise KeyError(goal_id)
+        goal = self._goal(goal_id)
         tasks = self._store.list_tasks(parent_goal_id=goal_id, limit=10)
         last = tasks[0] if tasks else None
         try:
@@ -257,13 +255,7 @@ def _state_word(goal: Goal, last) -> str:
         return "new"
     if last.status in ("pending", "running"):
         return "running"
-    if last.exit == "BLOCKED":
-        return "blocked"
-    if last.exit == "DONE":
-        return "proposed done"
-    if last.exit == "INTERRUPTED":
-        return "interrupted"
-    return "waiting"
+    return {"BLOCKED": "blocked", "DONE": "proposed done", "INTERRUPTED": "interrupted"}.get(last.exit, "waiting")
 
 
 __all__ = ["GoalService"]

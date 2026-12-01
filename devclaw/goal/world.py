@@ -19,14 +19,12 @@ class World:
     issues: tuple[_gh.Issue, ...]
     comments: tuple[_gh.Comment, ...]
     green_credentials: tuple[str, ...] = ()
-    read_error: str = ""
 
     # ---- the derived facts the tick rule reads -----------------------------
 
     @property
     def last_instruction(self) -> Optional[_gh.Comment]:
-        instr = [c for c in self.comments if c.is_instruction]
-        return instr[-1] if instr else None
+        return next((c for c in reversed(self.comments) if c.is_instruction), None)
 
     @property
     def last_instruction_id(self) -> int:
@@ -39,15 +37,18 @@ class World:
     @property
     def last_block_id(self) -> int:
         """The newest devclaw record that stops the goal: a ``block`` comment,
-        or a ``verdict`` that did not achieve."""
-        ids = [c.id for c in self.records("block")]
-        ids += [c.id for c in self.records("verdict") if c.field("achieved") != "1"]
-        return max(ids) if ids else 0
+        or a ``verdict`` that did not achieve and that no fix session is answering."""
+        return max([c.id for c in self.comments if c.marker == "block" or (
+            c.marker == "verdict" and c.field("achieved") != "1" and c.field("fix") != "1")] + [0])
 
     @property
     def blocked(self) -> bool:
         """Blocked = a devclaw stop newer than the owner's last instruction."""
         return self.last_block_id > self.last_instruction_id
+
+    def fix_rounds(self) -> int:
+        """Refusals a fix session answered since the owner last spoke: the thread is the counter."""
+        return sum(1 for c in self.records("verdict") if c.field("fix") == "1" and c.id > self.last_instruction_id)
 
     def block_exists(self, *, task_id: str = "", head: str = "") -> bool:
         for c in self.records("block"):
@@ -97,12 +98,11 @@ class WorldReader:
     async def read(self, goal: Goal) -> World:
         pr = await self.pr(goal.repo_url, goal.branch)
         issues: list[_gh.Issue] = []
-        error = ""
         for n in goal.issues:
             try:
                 issues.append(await self.issue(goal.repo_url, n))
-            except _gh.IssueError as exc:
-                error = str(exc)
+            except _gh.IssueError:
+                pass  # the prompt says the contract could not be read
         numbers = list(goal.issues) + ([pr.number] if pr.number else [])
         comments: list[_gh.Comment] = []
         for n in numbers:
@@ -113,4 +113,4 @@ class WorldReader:
         except Exception:  # noqa: BLE001 — a probe hiccup is "unknown", never a wedge
             creds = ()
         return World(pr=pr, issues=tuple(issues), comments=tuple(comments),
-                     green_credentials=tuple(creds), read_error=error)
+                     green_credentials=tuple(creds))

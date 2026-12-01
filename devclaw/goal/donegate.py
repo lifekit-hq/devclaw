@@ -63,8 +63,7 @@ def parse_verdict(agent_output: str) -> Verdict:
     # the mechanical rule: the claim never beats the clauses, and a question
     # is not an achievement
     achieved = bool(data.get("achieved")) and all_ok and not question
-    concerns_raw = data.get("concerns")
-    concerns: list = concerns_raw if isinstance(concerns_raw, list) else []
+    concerns = data["concerns"] if isinstance(data.get("concerns"), list) else []
     return Verdict(
         achieved=achieved, clauses=tuple(clauses), question=question,
         summary=str(data.get("summary") or "").strip(),
@@ -91,11 +90,21 @@ def scope_extras(changed: "tuple[str, ...]", text: str, tree: "frozenset[str]") 
     return [f for f in changed if named and not ok(f)]
 
 
+def fixable(verdict: Verdict) -> bool:
+    """A refusal a session can act on: readable, not achieved, no question for the owner, a clause to fix."""
+    return not (verdict.achieved or verdict.unreadable or verdict.question) and bool(unsatisfied(verdict))
+
+
+def unsatisfied(verdict: Verdict) -> str:
+    return "\n".join(f"- **{c['clause'][:300]}** — {c['evidence'][:400] or 'no evidence'}"
+                     for c in verdict.clauses if not (c["satisfied"] and c["evidence"]))
+
+
 def render_verdict(verdict: Verdict, *, head: str, task_id: str) -> str:
     """The PR comment: the record the world carries (marker + human text)."""
     achieved = "1" if verdict.achieved else "0"
     lines = [_gh.marker("verdict", head=head, task=task_id, achieved=achieved,
-                        unreadable="1" if verdict.unreadable else "0")]
+                        unreadable="1" if verdict.unreadable else "0", fix="1" if fixable(verdict) else "0")]
     if verdict.unreadable:
         lines += ["**devclaw done-gate: the review produced no readable verdict**",
                   "", verdict.raw_error]
@@ -111,8 +120,8 @@ def render_verdict(verdict: Verdict, *, head: str, task_id: str) -> str:
     if verdict.structural_health and verdict.structural_health != "clean":
         lines += ["", f"Structural health: **{verdict.structural_health}**"]
         lines += [f"- {c}" for c in verdict.concerns[:10]]
-    if not verdict.achieved:
-        lines += ["", "The goal stops here (no correction round). Reply mentioning the bot with how to proceed."]
+    if not verdict.achieved and not fixable(verdict):
+        lines += ["", "The goal stops here. Reply mentioning the bot with how to proceed."]
     return "\n".join(lines)
 
 
@@ -138,8 +147,7 @@ def block_fields(result_json: "str | None", exit_detail: "str | None") -> dict:
         r = {}
     if not isinstance(r, dict):
         r = {}
-    raw_options = r.get("options")
-    options: list = raw_options if isinstance(raw_options, list) else []
+    options = r["options"] if isinstance(r.get("options"), list) else []
     rec = r.get("recommended", -1)  # 0 is a real index, never "absent"
     return {
         "question": str(r.get("question") or exit_detail or "").strip(),
@@ -151,4 +159,4 @@ def block_fields(result_json: "str | None", exit_detail: "str | None") -> dict:
     }
 
 
-__all__ = ["Verdict", "parse_verdict", "render_verdict", "render_block", "block_fields"]
+__all__ = ["Verdict", "parse_verdict", "fixable", "unsatisfied", "render_verdict", "render_block", "block_fields"]

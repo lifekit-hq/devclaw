@@ -69,7 +69,7 @@ settles or a webhook arrives, for every open goal (`devclaw/goal/tick.py`):
 8. Last exit `REVIEW` on the head the review read → post the verdict once;
    achieved → squash-merge and close (a hard-to-reverse change first posts a
    `hard_to_reverse` block and merges only after the owner answers `merge`);
-   refused → blocked until the owner answers. A PR that moved since the review read it falls through.
+   refused → a fix session from the unsatisfied clauses (two rounds, then one block; a fix session that ends without moving the head also blocks), unreadable or a question → blocked until the owner answers. A PR that moved since the review read it falls through.
 9. Last exit `DONE` → CI pending: wait; CI green and no verdict for this head:
    spawn the read-only review session.
 10. Fingerprint unchanged since the last session was given it → nothing.

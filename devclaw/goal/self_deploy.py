@@ -65,6 +65,11 @@ async def reconcile(state, *, now_ms: int) -> bool:
     return True
 
 
+def _settle(state, pending, outcome: str, now_ms: int, detail: str) -> None:
+    state.record_deploy_last(sha=pending[0], goal_id=pending[1], outcome=outcome, at_ms=now_ms, detail=detail)
+    state.clear_deploy_pending()
+
+
 async def maybe_trigger(state, *, now_ms: int) -> "str | None":
     """``triggered`` / ``expired`` / ``trigger_failed`` / None. Never raises."""
     pending = state.deploy_pending()
@@ -74,22 +79,17 @@ async def maybe_trigger(state, *, now_ms: int) -> "str | None":
         return None
     sha, goal_id, since_ms = pending
     if now_ms - since_ms > _config.deploy_quiescence_s() * 1000:
-        state.record_deploy_last(sha=sha, goal_id=goal_id, outcome="expired", at_ms=now_ms,
-                                 detail="quiescence never arrived within the bounded wait")
-        state.clear_deploy_pending()
+        _settle(state, pending, "expired", now_ms, "quiescence never arrived within the bounded wait")
         sys.stderr.write(f"goal-layer: self-deploy of {sha[:12] or 'main'} EXPIRED\n")
         return "expired"
     if state.count_running() > 0:
         return None
     slug = _config.self_repo()
     if not slug:
-        state.record_deploy_last(sha=sha, goal_id=goal_id, outcome="trigger_failed",
-                                 at_ms=now_ms, detail="DEVCLAW_SELF_REPO unset")
-        state.clear_deploy_pending()
+        _settle(state, pending, "trigger_failed", now_ms, "DEVCLAW_SELF_REPO unset")
         return "trigger_failed"
     ok, out = await _trigger(slug, sha)
     outcome = "triggered" if ok else "trigger_failed"
-    state.record_deploy_last(sha=sha, goal_id=goal_id, outcome=outcome, at_ms=now_ms, detail=out[:300])
-    state.clear_deploy_pending()
+    _settle(state, pending, outcome, now_ms, out[:300])
     sys.stderr.write(f"goal-layer: self-deploy {outcome} for {sha[:12] or 'main HEAD'}\n")
     return outcome

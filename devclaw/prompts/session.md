@@ -12,7 +12,7 @@ You are the engineer on this goal. The issue below is the contract. The reposito
 - CI on the delivered head: {ci_line}
 - Last session ended: {last_exit}
 {comments}
-{ci_logs}
+{ci_logs}{refusal}
 ## Do the next thing a developer would
 
 1. If the PR conflicts with its base or CI is red, fix that first — merge the base branch and resolve, or read the failing log above and fix the cause.{diagnosis_hint}

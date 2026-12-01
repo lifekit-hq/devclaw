@@ -385,42 +385,73 @@ async def test_a_hard_to_reverse_change_never_merges_without_the_owners_merge(ha
     assert rec.merges == [("u", "abc123")]
 
 
-@pytest.mark.parametrize("settle, outcome, unreadable", [
-    ("refused", "blocked", "0"),
-    ("unreadable", "gate unreadable", "1"),
-    ("read-only broken", "gate unreadable", "1"),
-])
-async def test_a_refused_verdict_stops_the_goal_with_no_correction_round(harness, settle, outcome, unreadable):
-    """A verdict that is not achieved never merges and spawns nothing; only the
-    owner's answer on the thread wakes the goal."""
-    store, queue, rec, goal, ctx = harness
+REFUSED = '```json\n{"achieved": false, "clauses": [{"clause": "/health returns 200", "satisfied": false, "evidence": "route missing"}, {"clause": "docs updated", "satisfied": true, "evidence": "docs/a.md"}]}\n```'
+GREEN = gh.PrFacts("open", 5, "u", "abc123", ci="green")
+
+
+async def _reviewed(store, goal, ctx, agent_output, failed=False):
+    """Drive a goal to a finished review session whose output is ``agent_output``."""
     await tick_goal(goal, ctx(FakeWorld()))
     t = _sessions(store, goal.id)[0]
     store.claim_pending(t.id)
     store.mark_done(t.id, "{}", pr_url="u", exit=EXIT_DONE)
-    green = gh.PrFacts("open", 5, "u", "abc123", ci="green")
-    await tick_goal(goal, ctx(FakeWorld(pr=green)))
+    await tick_goal(goal, ctx(FakeWorld(pr=GREEN)))
     review = _sessions(store, goal.id)[0]
     store.claim_pending(review.id)
-    if settle == "refused":
-        verdict = '```json\n{"achieved": true, "clauses": [{"clause": "c", "satisfied": false, "evidence": "missing"}]}\n```'
-        store.mark_done(review.id, json.dumps({"agent_output": verdict}), exit=EXIT_REVIEW)
-    elif settle == "unreadable":
-        store.mark_done(review.id, json.dumps({"agent_output": "Looks good to me."}), exit=EXIT_REVIEW)
+    if failed:
+        store.mark_failed(review.id, "the review session moved HEAD", exit=EXIT_REVIEW, result_json=json.dumps({"agent_output": agent_output}))
     else:
-        achieved = '```json\n{"achieved": true, "clauses": [{"clause": "c", "satisfied": true, "evidence": "x"}]}\n```'
-        store.mark_failed(review.id, "the review session moved HEAD", exit=EXIT_REVIEW,
-                          result_json=json.dumps({"agent_output": achieved}))
-    assert await tick_goal(goal, ctx(FakeWorld(pr=green))) == outcome
-    assert rec.merges == [] and "achieved=0" in rec.comments[0][1] and f"unreadable={unreadable}" in rec.comments[0][1]
-    assert len(rec.pings) == 1 and "done-gate refused" in rec.pings[0]
-    verdict_record = _comment(30, 5, "v", "verdict", head="abc123", task=review.id, achieved="0", unreadable=unreadable)
-    world = FakeWorld(pr=green, comments=[verdict_record])
-    assert await tick_goal(goal, ctx(world)) == "blocked"
-    assert len(_sessions(store, goal.id)) == 2 and rec.merges == []
-    answered = FakeWorld(pr=green, comments=[verdict_record, _comment(31, 5, "@devclaw keep going")])
+        store.mark_done(review.id, json.dumps({"agent_output": agent_output}), exit=EXIT_REVIEW)
+    return review
+
+
+ACHIEVED = '```json\n{"achieved": true, "clauses": [{"clause": "c", "satisfied": true, "evidence": "x"}]}\n```'
+CONTRADICTORY = '```json\n{"achieved": false, "clauses": [{"clause": "c", "satisfied": true, "evidence": "x"}]}\n```'
+
+
+@pytest.mark.parametrize("output, unreadable, failed", [
+    ("Looks good to me.", "1", False),
+    ('```json\n{"achieved": false, "clauses": [{"clause": "c", "satisfied": false, "evidence": "x"}], "question": "which?"}\n```', "0", False),
+    (ACHIEVED, "1", True),
+    (CONTRADICTORY, "0", False),
+])
+async def test_an_unreadable_or_questioning_verdict_stops_the_goal(harness, output, unreadable, failed):
+    """No fix session without readable, answerable clauses: only the owner's answer wakes the goal."""
+    store, queue, rec, goal, ctx = harness
+    review = await _reviewed(store, goal, ctx, output, failed)
+    assert (await tick_goal(goal, ctx(FakeWorld(pr=GREEN)))) in ("blocked", "gate unreadable")
+    assert rec.merges == [] and f"unreadable={unreadable}" in rec.comments[0][1] and "fix=0" in rec.comments[0][1]
+    record = _comment(30, 5, "v", "verdict", head="abc123", task=review.id, achieved="0", unreadable=unreadable, fix="0")
+    assert await tick_goal(goal, ctx(FakeWorld(pr=GREEN, comments=[record]))) == "blocked"
+    assert len(_sessions(store, goal.id)) == 2
+    answered = FakeWorld(pr=GREEN, comments=[record, _comment(31, 5, "@devclaw keep going")])
     assert await tick_goal(store.get_goal(goal.id), ctx(answered)) == "spawned"
-    assert _sessions(store, goal.id)[0].kind == "implement_feature" and rec.merges == []
+
+
+@pytest.mark.parametrize("exit_", [EXIT_DONE, "NOTHING", "DELIVERED"])
+async def test_a_not_achieved_verdict_starts_a_fix_session_then_stops_after_two_rounds(harness, exit_):
+    """A refusal is work, never an idle goal: the fix session's brief lists the unsatisfied
+    clauses; the third refusal stops with what remains."""
+    store, queue, rec, goal, ctx = harness
+    review = await _reviewed(store, goal, ctx, REFUSED)
+    assert await tick_goal(goal, ctx(FakeWorld(pr=GREEN))) == "spawned"
+    fix = _sessions(store, goal.id)[0]
+    assert fix.kind == "implement_feature" and rec.merges == [] and "fix=1" in rec.comments[0][1]
+    assert "/health returns 200" in fix.goal and "route missing" in fix.goal and "docs updated" not in fix.goal
+    assert "BEGIN UNTRUSTED REFUSED CLAUSES" in fix.goal
+    store.claim_pending(fix.id)
+    store.mark_done(fix.id, "{}", pr_url="u", exit=exit_)
+    refusal = _comment(29, 5, "v", "verdict", head="abc123", task=review.id, achieved="0", unreadable="0", fix="1")
+    assert await tick_goal(store.get_goal(goal.id), ctx(FakeWorld(pr=GREEN, comments=[refusal]))) == "blocked"
+    assert "without moving the head" in rec.comments[-1][1]
+    # the read after posting carries the new record: the count is the thread's, never the host's
+    from devclaw.goal.tick import _settle_review
+    review = store.get_task(review.id)
+    refusals = [_comment(30 + i, 5, "v", "verdict", head="abc123", task=f"t{i}", achieved="0", unreadable="0", fix="1") for i in range(3)]
+    for n, outcome in ((2, "spawned"), (3, "blocked")):
+        world = FakeWorld(pr=GREEN, comments=refusals[:n])
+        assert await _settle_review(ctx(world), goal, await ctx(world).world.read(goal), review) == outcome
+    assert "Still unsatisfied" in rec.comments[-1][1] and "/health returns 200" in rec.comments[-1][1]
 
 
 async def test_a_verdict_counts_only_for_the_head_it_read(harness):

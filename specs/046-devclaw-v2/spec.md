@@ -118,8 +118,8 @@ by definition an ENVIRONMENT gap (a secret, a service, an OS difference the sand
 nothing a second session in the same sandbox can fix → the goal blocks at once with the CI log
 next to what ran locally, and the owner decides. Same shape for the done-gate: the session
 runs the evaluator's rubric over its own repo before proposing `DONE` (the pre-push of done);
-a refusal after that is a disagreement about the contract, not sloppiness → blocks with the
-finding, no correction round. Both stops are Python (verdict/money domain) read from the PR,
+a NOT-achieved verdict gets no blind retry: a bounded correction round per verdict, briefed with
+its unmet clauses (at most 2 since the owner last spoke), then the goal blocks with the finding. Both stops are Python (verdict/money domain) read from the PR,
 never a counter. **The number**: red CI after a green local verify, per delivery — every one
 is a gap in `.devclaw/verify` or the sandbox image, fixed once for the repo.
 
@@ -217,7 +217,7 @@ a decision is a defect.
 | 3 | **Next increments** | each session takes the next unfinished task; `DELIVERED`; CI runs in parallel | session times out / context exhausted → host commits WIP, `INTERRUPTED`, next tick resumes from the repo notes | none | 1 session each |
 | 4 | **CI red** on the delivered head | should not happen: the pre-push hook ran CI's checks in the sandbox | host blocks the goal at once with the CI log next to the local run — an environment gap, fixed once per repo (verify script or image), never retried | decide: fix the gap, then `@devclaw` | 0 |
 | 5 | **Merge conflict** with main | `conflicting` → session merges main, resolves, pushes; the span excludes main's paths (spec 045) | a conflict the contract does not settle → `BLOCKED` | decide | 1 session |
-| 6 | **Done proposal** | the branch ships through no-mistakes, the one review gate, first; `DONE` + CI green → evaluator once for that sha → achieved → squash-merge → close; one "closed" notification | not achieved → host blocks with the finding, no correction round — a refusal after no-mistakes passed is a contract disagreement the owner settles | read the merged PR; `@devclaw` on a block | 1 eval call |
+| 6 | **Done proposal** | the branch ships through no-mistakes, the one review gate, first; `DONE` + CI green → evaluator once for that sha → achieved → squash-merge → close; one "closed" notification | not achieved → a bounded correction round per verdict (at most 2 since the owner last spoke), briefed with its unmet clauses; still refused → host blocks with the finding for the owner | read the merged PR; `@devclaw` on a block | 1 eval call |
 | 7 | **Gate-input edit / binary** (`change_class`) | never happens: the prompt forbids it and the pre-push hook refuses it | a push that touches CI inputs never leaves the sandbox; the session sees why | none | 0 |
 | 8 | **Quota / rate limit** mid-session | pause until reset, WIP committed, `INTERRUPTED`; resumes on the first tick after reset; one ping | — | none | 0 while paused |
 | 9 | **Auth expired** | same pause, "re-login" ping, fixed 15-min re-probe, auto-resume | — | re-login (a credential is a fact, not a verb) | 0 |
