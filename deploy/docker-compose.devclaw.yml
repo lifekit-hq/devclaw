@@ -100,8 +100,8 @@ services:
       # contend for one account quota, and on 2026-08-29 that killed six tasks
       # with nothing delivered. Default mirrors devclaw/config.py.
       DEVCLAW_MAX_CONCURRENT: ${DEVCLAW_MAX_CONCURRENT:-1}
-      # Autonomous issue intake (devclaw/intake.py). Empty = off; set it in
-      # /srv/devclaw/.env to turn intake on. Defaults mirror devclaw/config.py.
+      # Legacy issue intake (devclaw/intake.py). Empty = off (only a plan goal's
+      # sub-issues become goals); set it in /srv/devclaw/.env to turn it on. Defaults mirror devclaw/config.py.
       DEVCLAW_LEGACY_INTAKE: ${DEVCLAW_LEGACY_INTAKE:-}
       DEVCLAW_INTAKE_PER_PROJECT: ${DEVCLAW_INTAKE_PER_PROJECT:-2}
       # The engine dials — everything engine/claude.py and engine/workspace.py read. Same trap: without
