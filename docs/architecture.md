@@ -40,8 +40,9 @@ drives the tools; the console reads the same state over HTTP.
 The import order is declared in `pyproject.toml` (`[tool.importlinter]`) and
 `lint-imports` fails a new upward edge. Only the goal layer reads GitHub as
 state, with two exceptions. `devclaw/plan/` (beside the goal layer) reads its
-own parent issue (body, comments, sub-issues and their `blocked_by` edges). `devclaw/intake.py` (above the goal layer) reads the open `ready`
-issues of registered projects read-only and creates goals only through
+own parent issue (body, comments, sub-issues and their `blocked_by` edges).
+`devclaw/intake.py` (above the goal layer) reads the open `ready` issues of
+registered projects read-only and creates goals only through
 `GoalService.create_goal`.
 
 ### The tick rule
@@ -364,7 +365,7 @@ devclaw/task_queue.py · queue/settle.py · queue/admission.py
 devclaw/engine/      claude.py · practices.py (size, tests first, one mutation) · stub.py · workspace.py
 devclaw/skills/      the worker-kind instructions the engine prepends (_common.md, _writes-code/, <kind>/, craft/)
 devclaw/state_store/ core.py · schema.py · rows.py · control.py · events.py · goals.py · preferences.py
-devclaw/plan/        lint.py (four checks a drafted sub-issue passes before it is filed; pure, #1086) · approve.py + writer.py (files the linted graph as sub-issues + blocked_by edges, resumable from the parent's marked sub-issues, labels leaves ready last, planned → executing, #1089) · session.py + plan.md (one planning tick for a `clarifying` goal: numbered question rounds on the parent issue, the owner reply read as answers, the plan written into the parent body, then `planned`; an unanswered round spawns no session, not yet wired into the tick, #1087)
+devclaw/plan/        lint.py (four checks a drafted sub-issue passes before it is filed; pure, #1086) · approve.py + writer.py (files the linted graph as sub-issues + blocked_by edges, resumable from the parent's marked sub-issues, labels leaves ready last, planned → executing, #1089) · session.py + plan.md (one planning tick for a `clarifying` goal: numbered question rounds on the parent issue, the owner reply read as answers, the plan written into the parent body, then `planned`; an unanswered round, or a thread a failed attempt already saw, spawns no session; not yet wired into the tick, #1087)
 devclaw/loom/        limits.py · untrusted.py
 devclaw/credentials.py · probes.py · config.py · project_registry.py · doctor/ · cli.py · envelopes.py (read-only `devclaw tasks --json` export of open goals and tasks, #1061)
                      · intake.py (autonomous issue intake before each goal sweep, off unless `DEVCLAW_AUTONOMOUS_INTAKE`, #1075)
