@@ -8,8 +8,10 @@ import json
 import pytest
 
 from devclaw.goal import github as gh
+from devclaw.goal.service import GoalService
 from devclaw.goal.world import WorldReader
 from devclaw.intake import IntakeGoalService, run_intake, search_ready
+from devclaw.plan.writer import SubIssue
 from devclaw.project_registry import ProjectRegistry
 from devclaw.state_store import StateStore
 from devclaw.task_queue import TaskQueue
@@ -179,15 +181,38 @@ async def test_intake_records_a_failed_search_and_a_project_without_workspace(en
 
 
 @pytest.mark.asyncio
-async def test_legacy_intake_off_still_runs_a_planner_goal(env, monkeypatch):
-    """#1084: no flag creates no goal from an outside ready issue, but a goal
-    the planner made (plan_state ``executing``) is still ticked and runs."""
+async def test_without_legacy_intake_only_a_plan_goals_sub_issues_become_goals(env, monkeypatch):
+    """#1084: no flag creates no goal from an outside ready issue, yet a ready
+    sub-issue of an executing plan goal still becomes a goal that spawns a session."""
     store, registry, make = env
     monkeypatch.delenv("DEVCLAW_LEGACY_INTAKE")
     fake, svc = make({7: {"body": DONE, "blocked": 0}, 8: {"body": DONE, "blocked": 0}})
+    searched: list[str] = []
+
+    async def never_runs(req):
+        raise AssertionError("engine ran")
+
+    async def _lease_in_place(project_ws, repo_url, goal_id):
+        return project_ws
+
+    async def search(repo_url):
+        searched.append(repo_url)
+        return await fake.search(repo_url)
+
+    async def sub_issues(repo_url, parent):
+        assert (repo_url, parent) == (REPO, 1)
+        return [SubIssue(8, 80, DONE, "open", frozenset({"ready"}))]
+
+    assert await run_intake(svc, registry, store, search=search, post_comment=fake.post,
+                            sub_issues=sub_issues) == []
+    assert searched == []
     store.create_goal(id="plan-g", project_id="p", workspace_dir="/w", repo_url=REPO, objective="o",
-                      issues=[8], branch="goal/plan-g", plan_state="executing", parent_issue=("o/r", 1))
-    await svc.tick_all()
-    assert [g.id for g in store.list_goals()] == ["plan-g"]
-    assert not any(g.id.startswith("auto-") for g in store.list_goals())
-    assert store.get_goal("plan-g").plan_state == "executing"
+                      issues=[1], branch="goal/plan-g", plan_state="executing", parent_issue=("o/r", 1))
+    assert await run_intake(svc, registry, store, search=search, post_comment=fake.post,
+                            sub_issues=sub_issues) == ["auto-p-8"]
+    assert store.get_goal("auto-p-7") is None
+    sweep = GoalService(TaskQueue(store, runner=never_runs), store, project_registry=registry,
+                        world_reader=fake.reader(), post_comment=fake.post, lease=_lease_in_place)
+    await sweep.tick_all()
+    assert [g.id for g in store.list_goals(open_only=True)] == ["plan-g", "auto-p-8"]
+    assert len(store.list_tasks(parent_goal_id="auto-p-8", limit=10)) == 1
