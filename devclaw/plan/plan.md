@@ -22,7 +22,7 @@ Your final message ends with ONE fenced ```json block and nothing after it — e
 {{"questions": [{{"question": "<text>", "recommended": "<answer>"}}]}}
 ```
 
-(1 to {max_questions} questions) or the plan:
+(1 to {max_questions} questions) or the plan, where every section (goal, decisions, out_of_scope, done_when) is required and non-empty:
 
 ```json
 {{"plan": {{"goal": "<text>", "decisions": ["<text>"], "out_of_scope": ["<text>"], "done_when": ["<observable, checkable clause>"]}}}}

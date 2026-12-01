@@ -321,13 +321,14 @@ def marker(kind: str, **fields: object) -> str:
     return "<!-- devclaw:" + kind + "".join(f" {k}={v}" for k, v in fields.items()) + " -->"
 
 
-async def list_comments(repo_url: str, number: int) -> list[Comment]:
-    """Every comment on one issue/PR, oldest first (bounded pages)."""
+async def list_comments(repo_url: str, number: int, *, strict: bool = False) -> list[Comment]:
+    """Every comment on one issue/PR, oldest first (bounded pages). A failed read is [], or IssueError when ``strict``."""
     slug = owner_repo(repo_url)
     if not slug or not number:
         return []
     rc, out = await gh("api", f"repos/{slug}/issues/{number}/comments?per_page=100", "--paginate",
                        "--jq", ".[] | {id, body, user: .user.login, html_url, created_at, association: .author_association}")
+    if rc != 0 and strict: raise IssueError(f"gh could not list comments on {slug}#{number}")
     if rc != 0:
         return []
     comments: list[Comment] = []
@@ -343,8 +344,7 @@ async def list_comments(repo_url: str, number: int) -> list[Comment]:
             body=body, url=str(d.get("html_url") or ""), created_at=str(d.get("created_at") or ""),
             marker=kind, marker_fields=fields, association=str(d.get("association") or ""),
         ))
-    comments.sort(key=lambda c: c.id)
-    return comments
+    return sorted(comments, key=lambda c: c.id)
 
 
 async def post_comment(repo_url: str, number: int, body: str) -> str:

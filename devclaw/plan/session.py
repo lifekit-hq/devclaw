@@ -8,9 +8,11 @@ sessions. Every read and verb is injected, so tests run it with a stub session.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Awaitable, Callable
 
@@ -42,7 +44,7 @@ class PlanContext:
     store: StateStore
     run_session: RunSession
     fetch_issue: Callable[[str, int], Awaitable[_gh.Issue]] = _gh.fetch_issue
-    list_comments: Callable[[str, int], Awaitable[list[_gh.Comment]]] = _gh.list_comments
+    list_comments: Callable[[str, int], Awaitable[list[_gh.Comment]]] = partial(_gh.list_comments, strict=True)
     post_comment: Callable[[str, int, str], Awaitable[str]] = _gh.post_comment
     edit_body: EditBody = edit_issue_body
 
@@ -139,25 +141,46 @@ def write_plan(body: str, plan: Plan) -> str:
 
 # ---- the tick ----------------------------------------------------------------------
 
+def thread_fingerprint(issue: _gh.Issue, comments: list[_gh.Comment]) -> str:
+    """What a failed attempt saw: the parent body and the comment ids. A new comment or an edit moves it."""
+    return json.dumps({"body": hashlib.sha256(issue.body.encode()).hexdigest(), "comments": [c.id for c in comments]})
+
+
 async def plan_tick(goal: Goal, ctx: PlanContext) -> str:
-    """One planning tick for a goal in ``clarifying``; returns an outcome word."""
+    """One planning tick for a goal in ``clarifying``; returns an outcome word.
+
+    A failed attempt (unreadable answer, a verb that did not land, a session that
+    returned nothing) records the thread it saw in ``last_seen_json``; the same
+    thread is ``idle`` — zero sessions — until a comment or a body edit moves it."""
     if goal.plan_state != "clarifying" or goal.parent_issue_number is None or not goal.parent_issue_repo:
         return "not planning"
     number, repo_url = goal.parent_issue_number, f"https://github.com/{goal.parent_issue_repo}"
-    issue = await ctx.fetch_issue(repo_url, number)
-    comments = await ctx.list_comments(repo_url, number)
+    try:
+        issue = await ctx.fetch_issue(repo_url, number)
+        comments = await ctx.list_comments(repo_url, number)
+    except _gh.IssueError:
+        return "read failed"  # a failed read is not "no comments": it would repost round 1
     rounds = [c for c in comments if c.marker == "plan_round"]
     if rounds and not _replies(comments, rounds[-1].id):
         return "waiting"  # the questions are out; the owner has not answered
+    seen = thread_fingerprint(issue, comments)
+    fresh = ctx.store.get_goal(goal.id)
+    if fresh is not None and fresh.last_seen_json == seen:
+        return "idle"  # the last attempt on exactly this thread failed
     n = len(rounds) + 1
     answer = parse_answer(await ctx.run_session(plan_brief(issue, comments, n)), final=n >= MAX_ROUNDS)
     if answer is None:
-        return "unreadable"  # fail loud: nothing posted, nothing moved
-    if isinstance(answer, Questions):
-        return "asked" if await ctx.post_comment(repo_url, number, render_round(n, answer)) else "post failed"
-    if not await ctx.edit_body(repo_url, number, write_plan(issue.body, answer)):
-        return "write failed"
-    ctx.store.set_goal_plan_state(goal.id, "planned")
-    await ctx.post_comment(repo_url, number, _gh.marker("plan_written", rounds=n - 1)
-                           + "\n**devclaw planning:** the plan is written into this issue's body. Review it, then approve.")
-    return "planned"
+        outcome = "unreadable"  # fail loud: nothing posted, nothing moved
+    elif isinstance(answer, Questions):
+        if await ctx.post_comment(repo_url, number, render_round(n, answer)):
+            return "asked"
+        outcome = "post failed"
+    elif not await ctx.edit_body(repo_url, number, write_plan(issue.body, answer)):
+        outcome = "write failed"
+    else:
+        ctx.store.set_goal_plan_state(goal.id, "planned")
+        await ctx.post_comment(repo_url, number, _gh.marker("plan_written", rounds=n - 1)
+                               + "\n**devclaw planning:** the plan is written into this issue's body. Review it, then approve.")
+        return "planned"
+    ctx.store.set_goal_last_seen(goal.id, seen)
+    return outcome

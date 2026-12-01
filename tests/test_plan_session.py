@@ -27,7 +27,7 @@ class Thread:
     """A fake parent issue: its body, its comments, and the verbs on them."""
 
     def __init__(self, body="Build a thing.\n\n## Done when\n- old"):
-        self.body, self.comments, self.edits = body, [], 0
+        self.body, self.comments, self.edits, self.read_ok, self.post_ok = body, [], 0, True, True
 
     def say(self, body, *, association="OWNER", author="denys"):
         self.comments.append(_gh.Comment(id=len(self.comments) + 1, number=1087, author=author, body=body, url="",
@@ -38,9 +38,13 @@ class Thread:
         return _gh.Issue(number=number, title="Parent", body=self.body, state="open")
 
     async def list_comments(self, repo_url, number):
+        if not self.read_ok:
+            raise _gh.IssueError("gh failed")
         return list(self.comments)
 
     async def post_comment(self, repo_url, number, body):
+        if not self.post_ok:
+            return ""
         self.say(body, association="OWNER", author="devclaw")
         return "url"
 
@@ -109,12 +113,36 @@ async def test_another_round_follows_an_answer_that_leaves_gaps(world):
     assert thread.comments[-1].field("n") == "2"
 
 
-async def test_an_unreadable_session_posts_nothing_and_moves_nothing(world):
+async def test_a_failed_attempt_does_not_respawn_on_the_same_thread(world):
     goal, ctx, thread, sessions, answers, store = world
-    answers.extend(["no json here", _out({"plan": {"goal": "x"}})])
+    answers.extend(["no json here", _out({"plan": {"goal": "x"}}), _out(QUESTIONS)])
+    assert await plan_tick(goal, ctx) == "unreadable"
     for _ in range(2):
-        assert await plan_tick(goal, ctx) == "unreadable"
+        assert await plan_tick(store.get_goal("g"), ctx) == "idle"
+    assert len(sessions) == 1
     assert thread.comments == [] and thread.edits == 0 and store.get_goal("g").plan_state == "clarifying"
+    thread.say("also: use sqlite")
+    assert await plan_tick(store.get_goal("g"), ctx) == "unreadable"
+    assert len(sessions) == 2
+    thread.body += "\nedited"
+    assert await plan_tick(store.get_goal("g"), ctx) == "asked"
+    assert len(sessions) == 3
+
+
+async def test_a_failed_post_waits_for_the_thread_to_move(world):
+    goal, ctx, thread, sessions, answers, store = world
+    thread.post_ok = False
+    answers.append(_out(QUESTIONS))
+    assert await plan_tick(goal, ctx) == "post failed"
+    assert await plan_tick(store.get_goal("g"), ctx) == "idle"
+    assert len(sessions) == 1
+
+
+async def test_a_failed_comment_read_skips_the_tick(world):
+    goal, ctx, thread, sessions, answers, store = world
+    thread.read_ok = False
+    assert await plan_tick(goal, ctx) == "read failed"
+    assert sessions == [] and thread.comments == [] and store.get_goal("g").last_seen_json is None
 
 
 async def test_the_last_round_accepts_only_a_plan(world):
@@ -125,6 +153,7 @@ async def test_the_last_round_accepts_only_a_plan(world):
         thread.say(f"answer {i}")
     answers.append(_out(QUESTIONS))
     assert await plan_tick(goal, ctx) == "unreadable"
+    thread.say("write the plan")
     answers.append(_out(PLAN))
     assert await plan_tick(goal, ctx) == "planned"
 
