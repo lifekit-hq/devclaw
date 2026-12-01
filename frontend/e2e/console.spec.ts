@@ -301,3 +301,21 @@ test('the wide shell signs out from the account menu', async ({page}) => {
   await page.getByRole('menuitem', {name: 'Sign out'}).click();
   await signOut;
 });
+
+test('the goal page draws the planned task graph, one colored node per sub-issue', async ({page}) => {
+  await page.goto('/console/goals/g-running');
+
+  const graph = page.getByRole('group', {name: 'Task graph'});
+  const status = (n: number) => graph.locator(`[data-node="${n}"]`).getAttribute('data-status');
+  await expect(graph.locator('[data-node]')).toHaveCount(6);
+  expect(await status(61)).toBe('merged');
+  expect(await status(62)).toBe('in PR');
+  expect(await status(63)).toBe('ready');
+  expect(await status(64)).toBe('blocked');
+  expect(await status(65)).toBe('blocked');
+  expect(await status(66)).toBe('queued');
+  // One edge per blocked_by link, and the two parallel branches stand in one column.
+  await expect(graph.locator('svg path')).toHaveCount(5);
+  const left = (n: number) => graph.locator(`[data-node="${n}"]`).evaluate(e => (e as HTMLElement).style.left);
+  expect(await left(62)).toBe(await left(63));
+});

@@ -79,6 +79,8 @@ export interface GoalRow {
   lastSession: SessionRow | null;
   attention: Attention | null;
   usage: UsageTotals;
+  /** The plan's parent issue, once the goal has a planned graph. */
+  parentIssue?: {repo: string | null; number: number} | null;
 }
 
 export interface Decision {
@@ -202,4 +204,20 @@ export interface ControlState {
   blocked: boolean;
   whyBlocked: string | null;
   maxConcurrent: number | null;
+}
+
+/** One sub-issue of a planned goal, as `GET /api/goals/<id>/graph` reads it from GitHub. */
+export interface GraphNode {
+  number: number;
+  title: string;
+  state: string;
+  labels: string[];
+  pr: {url: string; state: string} | null;
+}
+
+/** The planned graph: `from` blocks `to`. */
+export interface GoalGraph {
+  parent: {number: number; title: string; state: string; url: string};
+  nodes: GraphNode[];
+  edges: {from: number; to: number}[];
 }

@@ -5,6 +5,7 @@ import {type Observable} from 'rxjs';
 import {
   type ControlState,
   type GoalDetail,
+  type GoalGraph,
   type GoalRow,
   type ProjectRow,
   type RunSchedule,
@@ -39,6 +40,10 @@ export class DevclawApiService {
 
   public goal(goalId: string): Observable<GoalDetail> {
     return this.http.get<GoalDetail>(`/goals/${id(goalId)}.json`);
+  }
+
+  public goalGraph(goalId: string): Observable<GoalGraph> {
+    return this.http.get<GoalGraph>(`/api/goals/${id(goalId)}/graph`);
   }
 
   public projects(): Observable<ProjectRow[]> {

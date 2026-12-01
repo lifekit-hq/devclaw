@@ -87,6 +87,10 @@
       "cache_creation_tokens": 0,
       "sessions_total": 1,
       "sessions_reported": 0
+    },
+    "parentIssue": {
+      "repo": "https://github.com/example/widgets",
+      "number": 60
     }
   },
   {
