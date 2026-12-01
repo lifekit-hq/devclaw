@@ -172,7 +172,10 @@ posted again once for it, with no session spawned. The class is never stored
 the deploy intent), and `user_preferences`: the console's appearance per gate
 identity (the `X-Auth-Request-Email` the sso forwardAuth sets), written only by
 `PATCH /api/me/preferences`. It is a record of what a user chose, never a
-judgment. `tests/test_goal_layer_stays_readable.py` fails the build
+judgment.
+`GET /api/goals/<id>/graph` (`plan/graph.py`) reads a planned goal's graph live from
+GitHub — parent, sub-issue nodes with labels and PR, `blocked_by` edges — and
+stores nothing. `tests/test_goal_layer_stays_readable.py` fails the build
 on a judgment column and on a goal layer past 1,500 lines.
 
 A goal row holds issue numbers, not issue text, and a decision's `comment_url`
