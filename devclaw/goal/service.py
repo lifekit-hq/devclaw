@@ -148,6 +148,7 @@ class GoalService:
             id=goal_id, project_id=project_id, workspace_dir=workspace_dir, repo_url=repo_url,
             objective=objective or "; ".join(t for t, _ in fetched if t)[:300],
             issues=list(issues), branch=f"goal/{goal_id}", size=size_of(fetched),
+            plan_state="executing",  # a coding goal: its issue is already the plan (#1085)
         )
         if self._registry is not None:
             try:
