@@ -22,8 +22,7 @@ _INFRA_CONCLUSIONS = {"startup_failure"}
 _OK_CONCLUSIONS = {"success", "neutral", "skipped"}
 _PENDING_STATUSES = {"queued", "in_progress", "waiting", "pending", "requested", "expected"}
 
-#: devclaw's own comments carry this marker so they are never read as an
-#: owner instruction: ``<!-- devclaw:<kind> k=v ... -->``
+#: devclaw's own comments carry this marker, never read as an owner instruction: ``<!-- devclaw:<kind> k=v ... -->``
 MARKER_RE = re.compile(r"<!--\s*devclaw:(\w+)((?:\s+\w+=\S+)*)\s*-->")
 
 

@@ -158,8 +158,7 @@ async def tick_goal(goal: Goal, ctx: TickContext) -> str:
             return await _spawn(ctx, goal, world, "review_repository", review_brief(goal, world), "gate")
         return await _spawn(ctx, goal, world, "implement_feature", session_brief(goal, world, last), "resumed")
 
-    # a verdict is about the head the review read; a PR that moved since
-    # falls through to a fresh session on the new head
+    # a verdict is about the head the review read; a moved PR falls through to a fresh session
     if last is not None and last.exit == EXIT_REVIEW and (last.pre_run_sha or head) == head:
         settled = await _settle_review(ctx, goal, world, last)
         if settled is not None:
@@ -205,7 +204,7 @@ async def _scope_gate(ctx: TickContext, goal: Goal, world: World, last: Task) ->
     if changed is None or tree is None:
         ctx.log(goal.id, f"scope unreadable: PR #{world.pr.number} {'file list' if changed is None else 'base tree'}")
         return "unreadable"
-    text = "\n".join([*(f"{i.title}\n{scope_section(i.body) or i.body}" for i in world.issues), *(c.body for c in world.comments if c.is_instruction)])
+    text = "\n".join([*(f"{i.title}\n{s if (s := scope_section(i.body)) and _donegate.scope_names(s, tree) else i.body}" for i in world.issues), *(c.body for c in world.comments if c.is_instruction)])
     extra = _donegate.scope_extras(changed, text, tree)
     if not extra:
         return None

@@ -243,6 +243,21 @@ async def test_a_named_scope_section_is_the_whole_scope(harness):
     assert await _scope_gate(ctx(inside), goal, await ctx(inside).world.read(goal), t) is None
 
 
+@pytest.mark.parametrize("scope", ["The relay module only.", "```\n# not a heading\ndevclaw/engine/\n```"])
+async def test_a_scope_section_naming_no_path_falls_back_to_the_body(harness, scope):
+    """A `## Scope` that names no path (prose, or a fence cut short by a `# ` line) never weakens the check: the body still names the scope."""
+    store, queue, rec, goal, ctx = harness
+    await tick_goal(goal, ctx(FakeWorld()))
+    t = _sessions(store, goal.id)[0]
+    store.claim_pending(t.id)
+    store.mark_done(t.id, "{}", pr_url="u", exit=EXIT_DONE)
+    green = gh.PrFacts("open", 5, "u", "abc123", ci="green")
+    relay = gh.Issue(1, "Fix relay", f"Edit `devclaw/goal/world.py`.\n## Scope\n{scope}\n", "open", ("ready",))
+    world = FakeWorld(issues=[relay], pr=green, files=("devclaw/goal/world.py", "devclaw/engine/claude.py"), tree=BASE_TREE)
+    assert await tick_goal(goal, ctx(world)) == "resumed"
+    assert "`devclaw/engine/claude.py`" in rec.comments[-1][1] and "`devclaw/goal/world.py`" not in rec.comments[-1][1]
+
+
 async def test_the_scope_gate_fails_closed_before_any_review_runs(harness):
     """Fail-closed gate: a PR changing a file the issue and the owner name
     nowhere never reaches a review session. An unreadable file list never
