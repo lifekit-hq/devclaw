@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from typing import Optional
 
 from . import config as _config
@@ -103,6 +104,17 @@ def _cmd_tasks(args) -> int:
     return 0
 
 
+def _cmd_scorecard(args) -> int:
+    from .scorecard import compute, fetch_prs, render
+    try:
+        card = compute(fetch_prs(args.repo, args.since))
+    except RuntimeError as e:
+        print(f"scorecard: {e}", file=sys.stderr)
+        return 1
+    print(render(card))
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="devclaw", description="devclaw control-plane CLI")
     sub = parser.add_subparsers(dest="group", required=True)
@@ -110,6 +122,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p_tasks = sub.add_parser("tasks", help="read-only export of open goals and tasks as envelopes")
     p_tasks.add_argument("--json", action="store_true")
     p_tasks.set_defaults(func=_cmd_tasks)
+
+    p_score = sub.add_parser("scorecard", help="devclaw against firstmate: merge rate, speed, interventions, reverts")
+    p_score.add_argument("--since", required=True, help="YYYY-MM-DD")
+    p_score.add_argument("--repo", default="lifekit-hq/devclaw", help="owner/name to read PRs from")
+    p_score.set_defaults(func=_cmd_scorecard)
 
     p_doctor = sub.add_parser("doctor", help="read-only instance diagnostics")
     p_doctor.add_argument("--json", action="store_true")
