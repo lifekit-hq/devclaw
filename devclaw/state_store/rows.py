@@ -25,6 +25,25 @@ EXITS = (EXIT_DELIVERED, EXIT_DONE, EXIT_BLOCKED, EXIT_NOTHING,
          EXIT_INTERRUPTED, EXIT_REFUSED, EXIT_REVIEW)
 
 
+#: A goal's plan state (#1085): planning is separated from execution. A goal
+#: is clarified, planned, approved once by the owner, executed, done.
+PlanState = Literal["clarifying", "planned", "approved", "executing", "done"]
+PLAN_STATES: tuple[PlanState, ...] = ("clarifying", "planned", "approved", "executing", "done")
+#: The legal edges; every other move raises ``IllegalPlanTransition``.
+#: ``planned → clarifying`` is a planning round reopened before approval.
+PLAN_TRANSITIONS: dict[str, frozenset[str]] = {
+    "clarifying": frozenset({"planned"}),
+    "planned": frozenset({"clarifying", "approved"}),
+    "approved": frozenset({"executing"}),
+    "executing": frozenset({"done"}),
+    "done": frozenset(),
+}
+
+
+class IllegalPlanTransition(ValueError):
+    """A plan-state move outside ``PLAN_TRANSITIONS``."""
+
+
 def _now_ms() -> int:
     return int(time.time() * 1000)
 
@@ -130,6 +149,11 @@ class Goal:
     last_seen_at: Optional[int] = None
     #: task size S / M / L, set once at goal start from the issue (#1053)
     size: str = "M"
+    #: one of ``PLAN_STATES`` (#1085)
+    plan_state: str = "clarifying"
+    #: the parent issue this goal plans under, as repo + number, or None
+    parent_issue_repo: Optional[str] = None
+    parent_issue_number: Optional[int] = None
 
     @property
     def open(self) -> bool:
@@ -149,6 +173,9 @@ class Goal:
             "outcome": self.outcome,
             "lastSeenAt": self.last_seen_at,
             "size": self.size,
+            "planState": self.plan_state,
+            "parentIssue": ({"repo": self.parent_issue_repo, "number": self.parent_issue_number}
+                            if self.parent_issue_number is not None else None),
         }
 
 
@@ -212,6 +239,9 @@ def _row_to_goal(r: sqlite3.Row) -> Goal:
         closed_at=r["closed_at"], outcome=r["outcome"],
         last_seen_json=r["last_seen_json"], last_seen_at=r["last_seen_at"],
         size=_col(r, "size", "M"),
+        plan_state=_col(r, "plan_state", "clarifying"),
+        parent_issue_repo=_col(r, "parent_issue_repo"),
+        parent_issue_number=_col(r, "parent_issue_number"),
     )
 
 

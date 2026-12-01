@@ -160,7 +160,7 @@ posted again once for it, with no session spawned. The class is never stored
 
 ### What the host stores (pillar 5)
 
-`goals` (identity, `last_seen`, outcome, and `size`: S/M/L, set once at goal start), `decisions`, `tasks` + `events`
+`goals` (identity, `last_seen`, outcome, `size`: S/M/L, set once at goal start, `plan_state`: clarifying → planned → approved → executing → done, any other move raises, and the `parent_issue` link: repo + number), `decisions`, `tasks` + `events`
 (the execution record), `meta` (the pause, the hold, the window, the dial,
 the deploy intent), and `user_preferences`: the console's appearance per gate
 identity (the `X-Auth-Request-Email` the sso forwardAuth sets), written only by

@@ -8,7 +8,16 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Optional
 
-from .rows import Decision, Goal, _now_ms, _row_to_decision, _row_to_goal
+from .rows import (
+    PLAN_STATES,
+    PLAN_TRANSITIONS,
+    Decision,
+    Goal,
+    IllegalPlanTransition,
+    _now_ms,
+    _row_to_decision,
+    _row_to_goal,
+)
 
 if TYPE_CHECKING:
     import sqlite3
@@ -24,13 +33,20 @@ class GoalsMixin:
 
     def create_goal(self, *, id: str, project_id: str, workspace_dir: str,
                     repo_url: str, objective: str, issues: list[int], branch: str,
-                    size: str = "M") -> Goal:
+                    size: str = "M", plan_state: str = "clarifying",
+                    parent_issue: Optional[tuple[str, int]] = None) -> Goal:
+        if plan_state not in PLAN_STATES:
+            raise ValueError(f"unknown plan state {plan_state!r}")
+        parent_repo, parent_number = parent_issue if parent_issue else (None, None)
         with self._lock:
             self._db.execute(
                 "INSERT INTO goals (id, project_id, workspace_dir, repo_url, objective, "
-                "issues_json, branch, created_at, size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "issues_json, branch, created_at, size, plan_state, parent_issue_repo, "
+                "parent_issue_number) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (id, project_id, workspace_dir, repo_url or "", objective or "",
-                 json.dumps([int(n) for n in issues]), branch, _now_ms(), size),
+                 json.dumps([int(n) for n in issues]), branch, _now_ms(), size,
+                 plan_state, parent_repo,
+                 int(parent_number) if parent_number is not None else None),
             )
             self._commit()
         goal = self.get_goal(id)
@@ -58,6 +74,29 @@ class GoalsMixin:
                 (world_json, _now_ms(), goal_id),
             )
             self._commit()
+
+    def set_goal_plan_state(self, goal_id: str, to: str) -> Goal:
+        """Move the goal along ``PLAN_TRANSITIONS``; any other move raises
+        ``IllegalPlanTransition``. Compare-and-set on the current state, so
+        two writers racing the same edge cannot both win."""
+        if to not in PLAN_STATES:
+            raise IllegalPlanTransition(f"unknown plan state {to!r}")
+        with self._lock:
+            goal = self.get_goal(goal_id)
+            if goal is None:
+                raise KeyError(goal_id)
+            if to not in PLAN_TRANSITIONS[goal.plan_state]:
+                raise IllegalPlanTransition(f"goal {goal_id!r}: {goal.plan_state} → {to} is not allowed")
+            cur = self._db.execute(
+                "UPDATE goals SET plan_state = ? WHERE id = ? AND plan_state = ?",
+                (to, goal_id, goal.plan_state),
+            )
+            self._commit()
+            if cur.rowcount != 1:
+                raise IllegalPlanTransition(f"goal {goal_id!r}: plan state moved concurrently")
+        moved = self.get_goal(goal_id)
+        assert moved is not None
+        return moved
 
     def close_goal(self, goal_id: str, outcome: str) -> bool:
         """Terminal, once: returns False when the goal was already closed."""

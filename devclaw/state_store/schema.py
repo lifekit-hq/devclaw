@@ -73,7 +73,10 @@ def bootstrap(db: sqlite3.Connection, lock: threading.RLock, commit: Callable[[]
               outcome         TEXT,
               last_seen_json  TEXT,
               last_seen_at    INTEGER,
-              size            TEXT NOT NULL DEFAULT 'M'  -- S/M/L, set once at goal start (#1053)
+              size            TEXT NOT NULL DEFAULT 'M',  -- S/M/L, set once at goal start (#1053)
+              plan_state      TEXT NOT NULL DEFAULT 'clarifying',  -- #1085
+              parent_issue_repo   TEXT,
+              parent_issue_number INTEGER
             );
             CREATE TABLE IF NOT EXISTS decisions (
               id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -100,6 +103,7 @@ def bootstrap(db: sqlite3.Connection, lock: threading.RLock, commit: Callable[[]
             db.execute("ALTER TABLE goals ADD COLUMN size TEXT NOT NULL DEFAULT 'M'")
         except sqlite3.OperationalError:
             pass  # already there
+        _migrate_goal_plan(db)
         db.executescript(
             """
             CREATE INDEX IF NOT EXISTS idx_tasks_status      ON tasks(status);
@@ -112,3 +116,21 @@ def bootstrap(db: sqlite3.Connection, lock: threading.RLock, commit: Callable[[]
             """
         )
         commit()
+
+
+def _migrate_goal_plan(db: sqlite3.Connection) -> None:
+    """#1085: the plan state and the parent-issue link. A goal that predates
+    the column was already a coding goal, so it lands in ``executing`` (or
+    ``done`` when it was achieved), never back in ``clarifying``."""
+    try:
+        db.execute("ALTER TABLE goals ADD COLUMN plan_state TEXT NOT NULL DEFAULT 'clarifying'")
+    except sqlite3.OperationalError:
+        pass  # already there — the backfill ran with it
+    else:
+        db.execute("UPDATE goals SET plan_state = CASE WHEN outcome = 'achieved' "
+                   "THEN 'done' ELSE 'executing' END")
+    for col, decl in (("parent_issue_repo", "TEXT"), ("parent_issue_number", "INTEGER")):
+        try:
+            db.execute(f"ALTER TABLE goals ADD COLUMN {col} {decl}")
+        except sqlite3.OperationalError:
+            pass  # already there
