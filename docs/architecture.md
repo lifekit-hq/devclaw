@@ -40,7 +40,8 @@ drives the tools; the console reads the same state over HTTP.
 The import order is declared in `pyproject.toml` (`[tool.importlinter]`) and
 `lint-imports` fails a new upward edge. Only the goal layer reads GitHub as
 state, with two exceptions. `devclaw/plan/` (beside the goal layer) reads its
-own parent issue (body, comments, sub-issues and their `blocked_by` edges).
+own parent issue (body, comments, sub-issues and their `blocked_by` edges), so an
+approval can resume and an executing plan can advance as sub-issues close.
 `devclaw/intake.py` (above the goal layer) reads the open `ready` issues of
 registered projects read-only and creates goals only through
 `GoalService.create_goal`.
@@ -48,7 +49,9 @@ registered projects read-only and creates goals only through
 ### The tick rule
 
 Every `DEVCLAW_GOAL_TICK_SECONDS` (default 15 min), and at once when a session
-settles or a webhook arrives, for every open goal (`devclaw/goal/tick.py`):
+settles or a webhook arrives, for every open goal (`devclaw/goal/tick.py`) —
+except a plan goal (one with a parent issue), which `devclaw/plan/advance.py`
+advances instead and which never spawns a session:
 
 1. A session running for the goal → nothing. Dispatch held (quota pause,
    operator hold, run window) → nothing. Sessions today ≥ the cap → nothing.
