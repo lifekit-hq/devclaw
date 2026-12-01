@@ -91,7 +91,7 @@ class GoalService:
         outcomes: dict[str, str] = {}
         await self._pause_ping()
         by_project: dict[str, list[Goal]] = {}
-        for g in self._store.list_goals(open_only=True):
+        for g in (x for x in self._store.list_goals(open_only=True) if x.parent_issue_number is None):  # plan goals: devclaw/plan
             by_project.setdefault(g.project_id, []).append(g)
         for project_id, goals in by_project.items():
             if any(self._store.goal_has_live_task(g.id) for g in goals):

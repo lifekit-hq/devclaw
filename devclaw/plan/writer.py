@@ -23,6 +23,7 @@ class SubIssue:
     node_id: int
     body: str
     state: str  # "open" or "closed"
+    labels: frozenset[str] = frozenset()
 
 
 async def create_issue(repo_url: str, title: str, body: str,
@@ -73,7 +74,7 @@ async def list_sub_issues(repo_url: str, parent_number: int) -> Optional[list[Su
     if not slug:
         return None
     rc, out = await gh("api", f"repos/{slug}/issues/{parent_number}/sub_issues?per_page=100", "--paginate",
-                       "--jq", ".[] | {number, id, body, state}")
+                       "--jq", ".[] | {number, id, body, state, labels: [.labels[].name]}")
     if rc != 0:
         return None
     subs: list[SubIssue] = []
@@ -83,7 +84,8 @@ async def list_sub_issues(repo_url: str, parent_number: int) -> Optional[list[Su
         except ValueError:
             continue
         subs.append(SubIssue(int(d["number"]), int(d["id"]), str(d.get("body") or ""),
-                              str(d.get("state") or "open")))
+                              str(d.get("state") or "open"),
+                              frozenset(str(x) for x in d.get("labels") or ())))
     return subs
 
 
@@ -115,4 +117,14 @@ async def close_unplanned(repo_url: str, number: int, comment: str) -> bool:
         return False
     rc, _ = await gh("api", "-X", "PATCH", f"repos/{slug}/issues/{number}",
                      "-f", "state=closed", "-f", "state_reason=not_planned")
+    return rc == 0
+
+
+async def close_completed(repo_url: str, number: int) -> bool:
+    """Close an issue as completed."""
+    slug = owner_repo(repo_url)
+    if not slug:
+        return False
+    rc, _ = await gh("api", "-X", "PATCH", f"repos/{slug}/issues/{number}", "-f", "state=closed",
+                     "-f", "state_reason=completed")
     return rc == 0
