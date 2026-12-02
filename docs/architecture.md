@@ -68,7 +68,7 @@ advances once it executes, and which never spawns a coding session:
 3. PR merged → close the goal `achieved`.
 4. The last session ended `BLOCKED` and its question is not on the thread yet →
    post it (a `<!-- devclaw:block -->` record) and ping once.
-5. Blocked — a devclaw stop newer than the owner's last instruction → nothing.
+5. Blocked — a devclaw stop newer than the owner's last instruction → nothing. A tick that leaves the goal waiting with nothing in flight (CI pending, GitHub unreadable, no worktree to lease) records that as the goal's `stall`.
 6. Red CI on a delivered head, not yet recorded → post the failing logs as a
    block and ping. Never retried (ruled 2026-09-13: the session already ran
    what CI runs; a red CI is an environment gap).
@@ -171,7 +171,7 @@ posted again once for it, with no session spawned. The class is never stored
 
 ### What the host stores (pillar 5)
 
-`goals` (identity, `last_seen`, outcome, `size`: S/M/L, set once at goal start, `plan_state`: clarifying → planned (→ clarifying to reopen) → approved → executing → done, any other move raises; a goal `create_goal` starts is already `executing` and an achieved close moves it to `done`, and the `parent_issue` link: repo + number), `decisions`, `tasks` + `events`
+`goals` (identity, `last_seen`, outcome, `size`: S/M/L, set once at goal start, `plan_state`: clarifying → planned (→ clarifying to reopen) → approved → executing → done, any other move raises; a goal `create_goal` starts is already `executing` and an achieved close moves it to `done`, and the `parent_issue` link: repo + number, and the goal's `stall`: the kind, text and `since` of a non-progressing state the last tick left it in — `ci pending`, `unreadable`, `unleased`, or an owner-waiting `hard to reverse` / `SCOPE_EXCEEDED` block — rewritten or cleared by every tick (`records_stall` in `state_store/goals.py`; `since` is kept while the kind repeats; a running, held, capped or blocked tick leaves it as it was). The console's attention row and the `devclaw tasks --json` envelope read it, #1066), `decisions`, `tasks` + `events`
 (the execution record), `meta` (the pause, the hold, the window, the dial,
 the deploy intent), and `user_preferences`: the console's appearance per gate
 identity (the `X-Auth-Request-Email` the sso forwardAuth sets), written only by

@@ -25,12 +25,12 @@ Validation (runner): a line with `options:` but fewer than two readable options 
 
 | Field | Type | Source |
 |---|---|---|
-| `kind` | `session` \| `env` \| `done-gate refused` \| `red CI` \| `delivery refused` \| `DONE without a PR` | last task exit + `result_json` + `last_seen` (research R4) |
+| `kind` | `session` \| `env` \| `done-gate refused` \| `red CI` \| `delivery refused` \| `DONE without a PR` \| a recorded stall: `hard to reverse` \| `SCOPE_EXCEEDED` \| `ci pending` \| `unreadable` \| `unleased` (#1066) | last task exit + `result_json` + `last_seen` (research R4); a stall comes from the goal's `stall` (see `docs/architecture.md`), shown when no session-authored row applies, and works for a goal with no task yet |
 | `question` | string | the session's question, the verdict summary, the CI head, the credential name |
 | `options` | string[] | session blocks only; `[]` otherwise |
 | `recommended` | int | as above; `-1` otherwise |
 | `default` | string | session blocks only |
-| `since` | ms | the blocking task's `completed_at` (or `last_seen_at` for red CI) |
+| `since` | ms | the blocking task's `completed_at` (or `last_seen_at` for red CI; the stall's own `since` for a stall, `createdAt` for a goal with no task) |
 | `link` | string | the PR url or the issue url |
 | `answered` | `{ text, madeAt, commentUrl, waitingOn }` \| null | newest decision newer than `since`; `waitingOn` ∈ hold \| window \| pause \| lane busy \| tick |
 
