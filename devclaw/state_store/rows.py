@@ -166,6 +166,11 @@ class Goal:
     #: the parent issue this goal plans under, as repo + number, or None
     parent_issue_repo: Optional[str] = None
     parent_issue_number: Optional[int] = None
+    #: the non-progressing state the last tick left this goal in (#1066), with
+    #: when it began — an observation the tick rewrites or clears every round
+    stall_kind: Optional[str] = None
+    stall_text: Optional[str] = None
+    stall_since: Optional[int] = None
 
     @property
     def open(self) -> bool:
@@ -188,6 +193,8 @@ class Goal:
             "planState": self.plan_state,
             "parentIssue": ({"repo": self.parent_issue_repo, "number": self.parent_issue_number}
                             if self.parent_issue_number is not None else None),
+            "stall": ({"kind": self.stall_kind, "text": self.stall_text or "", "since": self.stall_since}
+                      if self.stall_kind else None),
         }
 
 
@@ -256,6 +263,8 @@ def _row_to_goal(r: sqlite3.Row) -> Goal:
         plan_state=_col(r, "plan_state", "clarifying"),
         parent_issue_repo=_col(r, "parent_issue_repo"),
         parent_issue_number=_col(r, "parent_issue_number"),
+        stall_kind=_col(r, "stall_kind"), stall_text=_col(r, "stall_text"),
+        stall_since=_col(r, "stall_since"),
     )
 
 

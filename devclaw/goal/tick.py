@@ -15,7 +15,7 @@ from typing import Awaitable, Callable, Optional
 from .. import claim as _claim, config as _config
 from ..engine.workspace import lease_goal_checkout, remove_goal_checkout
 from ..plan.lint import scope_section
-from ..state_store import EXIT_BLOCKED, EXIT_DELIVERED, EXIT_DONE, EXIT_INTERRUPTED, EXIT_NOTHING, EXIT_REVIEW, Goal, StateStore, Task
+from ..state_store import EXIT_BLOCKED, EXIT_DELIVERED, EXIT_DONE, EXIT_INTERRUPTED, EXIT_NOTHING, EXIT_REVIEW, Goal, StateStore, Task, records_stall
 from . import blast as _blast, donegate as _donegate, github as _gh
 from .notify import Notifier
 from .world import World, WorldReader
@@ -97,19 +97,20 @@ async def _block(ctx: TickContext, goal: Goal, world: World, *, task_id: str, he
     number = _thread_number(goal, world)
     body = _donegate.render_block(task_id=task_id, head=head, kind=kind, text=text, default=default, options=options, recommended=recommended)
     url = await ctx.post_comment(goal.repo_url, number, body) if number else ""
+    ctx.store.note_goal_block(goal.id, kind, text)
     ctx.log(goal.id, f"blocked ({kind}): {text[:160]}")
     await _ping(ctx, f"⛔ {goal.id} stopped — {kind}: {text[:300]}"
                     + (f"\n{url}" if url else "") + "\nReply on the thread mentioning the bot, or decide().")
     return "blocked"
 
 
+@records_stall  # #1066: a goal left waiting with nothing in flight records what it waits on
 async def tick_goal(goal: Goal, ctx: TickContext) -> str:
     """One goal, one tick. Returns a short outcome word for the log."""
     store = ctx.store
     if store.goal_has_live_task(goal.id):
         return "running"
-    open_, why = ctx.queue.dispatch_open()  # type: ignore[attr-defined]
-    if not open_:
+    if not ctx.queue.dispatch_open()[0]:  # type: ignore[attr-defined]
         return "held"
     now = ctx.now_ms()
     if store.count_goal_tasks_since(goal.id, now - now % 86_400_000) >= _config.sessions_per_day():
@@ -161,8 +162,7 @@ async def tick_goal(goal: Goal, ctx: TickContext) -> str:
 
     # a verdict is about the head the review read; a moved PR falls through to a fresh session
     if last is not None and last.exit == EXIT_REVIEW and (last.pre_run_sha or head) == head:
-        settled = await _settle_review(ctx, goal, world, last)
-        if settled is not None:
+        if (settled := await _settle_review(ctx, goal, world, last)) is not None:
             return settled
 
     if last is not None and last.exit == EXIT_DONE:

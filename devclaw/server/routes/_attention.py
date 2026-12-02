@@ -61,11 +61,14 @@ def _issue_url(goal: dict) -> str:
 def attention(goal: dict, last: Optional[Task], decisions: list[Decision],
               last_seen: Optional[dict], control: dict) -> Optional[dict]:
     """``None`` when the goal needs nothing; else the row of data-model §2."""
-    if goal.get("outcome") or last is None or last.status in ("pending", "running"):
+    if goal.get("outcome") or (last is not None and last.status in ("pending", "running")):
         return None
     row: Optional[dict] = None
-    since = last.completed_at or last.created_at
-    if last.exit == EXIT_BLOCKED:
+    stall = goal.get("stall")  # the newest tick's observation; ``last_seen`` is only as new as the last spawn
+    since = (last.completed_at or last.created_at) if last is not None else int(goal.get("createdAt") or 0)
+    if last is None:
+        pass
+    elif last.exit == EXIT_BLOCKED:
         b = _donegate.block_fields(last.result_json, last.exit_detail)
         if b["kind"] == "env":
             row = {"kind": "env", "question": f"waiting for {b['item'] or 'a credential'}",
@@ -89,13 +92,17 @@ def attention(goal: dict, last: Optional[Task], decisions: list[Decision],
     elif last.exit == EXIT_REFUSED:
         row = {"kind": "delivery refused", "question": last.exit_detail or "", "options": [],
                "recommended": -1, "default": "", "link": _issue_url(goal)}
-    elif last.exit == EXIT_DONE and (last_seen or {}).get("pr") == "none":
+    elif last.exit == EXIT_DONE and not stall and (last_seen or {}).get("pr") == "none":
         row = {"kind": "DONE without a PR", "question": "the session proposed DONE but nothing was delivered",
                "options": [], "recommended": -1, "default": "", "link": _issue_url(goal)}
-    if row is None and last_seen and last_seen.get("pr") == "open" and last_seen.get("ci") == "red":
+    if row is None and not stall and last_seen and last_seen.get("pr") == "open" and last_seen.get("ci") == "red":
         row = {"kind": "red CI", "question": f"CI is red on {str(last_seen.get('head') or '')[:12]}",
                "options": [], "recommended": -1, "default": "", "link": _pr_url(last, goal) or _issue_url(goal)}
         since = int(goal.get("lastSeenAt") or since)
+    if row is None and stall:
+        row = {"kind": stall["kind"], "question": stall["text"], "options": [], "recommended": -1,
+               "default": "", "link": _pr_url(last, goal) or _issue_url(goal)}
+        since = int(stall["since"] or since)
     if row is None:
         return None
     row["since"] = since
