@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Awaitable, Callable
 
 from ..goal import github as _gh
+from . import draft as _draft
+from .approve import PlannedIssue
 from ..loom.untrusted import UNTRUSTED_NOTE, fence_untrusted
 from ..state_store import Goal, StateStore
 
@@ -62,6 +64,7 @@ class Plan:
     decisions: tuple[str, ...]
     out_of_scope: tuple[str, ...]
     done_when: tuple[str, ...]
+    graph: tuple[PlannedIssue, ...] = ()
 
 
 def _texts(v: object) -> tuple[str, ...]:
@@ -80,9 +83,10 @@ def parse_answer(output: str, *, final: bool) -> "Questions | Plan | None":
         return None
     if isinstance(data.get("plan"), dict):
         p = data["plan"]
+        graph = _draft.parse_graph(p.get("graph"))
         plan = Plan(str(p.get("goal") or "").strip(), _texts(p.get("decisions")),
-                    _texts(p.get("out_of_scope")), _texts(p.get("done_when")))
-        return plan if plan.goal and plan.done_when and plan.decisions and plan.out_of_scope else None
+                    _texts(p.get("out_of_scope")), _texts(p.get("done_when")), tuple(graph or ()))
+        return plan if plan.goal and plan.done_when and plan.decisions and plan.out_of_scope and graph else None
     qs = data.get("questions")
     if final or not isinstance(qs, list):
         return None
@@ -177,6 +181,10 @@ async def plan_tick(goal: Goal, ctx: PlanContext) -> str:
         if await ctx.post_comment(repo_url, number, render_round(n, answer)):
             return "asked"
         outcome = "post failed"
+    elif _draft.problems(list(answer.graph)):
+        outcome = "graph rejected"  # a graph `approve` would refuse is never written
+    elif not await ctx.post_comment(repo_url, number, _draft.render_graph(list(answer.graph))):
+        outcome = "post failed"
     elif not await ctx.edit_body(repo_url, number, write_plan(issue.body, answer)):
         outcome = "write failed"
     else:
@@ -184,5 +192,10 @@ async def plan_tick(goal: Goal, ctx: PlanContext) -> str:
         await ctx.post_comment(repo_url, number, _gh.marker("plan_written", rounds=n - 1)
                                + "\n**devclaw planning:** the plan is written into this issue's body. Review it, then approve.")
         return "planned"
+    if outcome == "write failed":
+        try:
+            seen = thread_fingerprint(issue, await ctx.list_comments(repo_url, number))  # the graph comment is now part of the thread
+        except _gh.IssueError:
+            pass
     ctx.store.set_goal_last_seen(goal.id, seen)
     return outcome

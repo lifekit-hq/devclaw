@@ -22,8 +22,10 @@ Your final message ends with ONE fenced ```json block and nothing after it — e
 {{"questions": [{{"question": "<text>", "recommended": "<answer>"}}]}}
 ```
 
-(1 to {max_questions} questions) or the plan, where every section (goal, decisions, out_of_scope, done_when) is required and non-empty:
+(1 to {max_questions} questions) or the plan, where every section (goal, decisions, out_of_scope, done_when, graph) is required and non-empty:
 
 ```json
-{{"plan": {{"goal": "<text>", "decisions": ["<text>"], "out_of_scope": ["<text>"], "done_when": ["<observable, checkable clause>"]}}}}
+{{"plan": {{"goal": "<text>", "decisions": ["<text>"], "out_of_scope": ["<text>"], "done_when": ["<observable, checkable clause>"], "graph": [{{"key": "<word>", "title": "<text>", "body": "<text>", "done_when": ["<observable clause>"], "scope": ["<repo path>"], "est_changed_lines": <int>, "migrations": 0, "blocked_by": ["<key>"]}}]}}}}
 ```
+
+`graph` is the sub-issues that deliver the plan, filed together once the owner approves. Each is one PR: at most 3 `done_when` clauses, each naming something a command or test observes; `scope` lists concrete repo paths inside ONE area; `est_changed_lines` is at most 400; at most 1 migration. `blocked_by` lists the `key`s that must land first, and the edges never form a cycle. Keys are words, dots or dashes. A draft that breaks one of these is rejected and nothing is written.

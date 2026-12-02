@@ -16,7 +16,12 @@ from devclaw.state_store import StateStore
 REPO = "lifekit-hq/devclaw"
 QUESTIONS = {"questions": [{"question": "Which store?", "recommended": "sqlite"},
                            {"question": "Which API?", "recommended": "REST"}]}
-PLAN = {"plan": {"goal": "Ship it", "decisions": ["sqlite"], "out_of_scope": ["ui"], "done_when": ["`pytest` passes"]}}
+GRAPH = [{"key": "store", "title": "Add the store", "done_when": ["`get_x()` returns a row"], "scope": ["devclaw/plan/"],
+          "est_changed_lines": 80, "blocked_by": []},
+         {"key": "api", "title": "Expose the store", "done_when": ["`GET /x` returns 200"], "scope": ["devclaw/server/"],
+          "est_changed_lines": 60, "blocked_by": ["store"]}]
+PLAN = {"plan": {"goal": "Ship it", "decisions": ["sqlite"], "out_of_scope": ["ui"], "done_when": ["`pytest` passes"],
+                 "graph": GRAPH}}
 
 
 def _out(obj) -> str:
@@ -192,3 +197,44 @@ async def test_only_clarifying_goals_with_a_parent_plan(world):
     store.set_goal_plan_state("g", "planned")
     assert await plan_tick(store.get_goal("g"), ctx) == "not planning"
     assert sessions == []
+
+
+async def test_the_final_plan_writes_a_lint_clean_graph_and_a_bad_one_writes_nothing(world):
+    from devclaw.plan import draft
+    goal, ctx, thread, sessions, answers, store = world
+    answers.append(_out(PLAN))
+    assert await plan_tick(goal, ctx) == "planned"
+    planned = draft.read_graph(thread.comments)
+    assert [p.key for p in planned] == ["store", "api"] and planned[1].blocked_by == ("store",)
+    assert draft.problems(planned) == []
+    # a vague done-when and a cycle are rejected before anything is posted or written
+    bad = json.loads(json.dumps(PLAN))
+    bad["plan"]["graph"][0]["done_when"] = ["it works well"]
+    store2 = StateStore(":memory:")
+    g2 = store2.create_goal(id="g2", project_id="p", workspace_dir="/ws", repo_url="https://github.com/" + REPO,
+                            objective="o", issues=[1087], branch="goal/g2", parent_issue=(REPO, 1087))
+    t2 = Thread()
+    async def run(prompt):
+        return _out(bad)
+    c2 = PlanContext(store2, run, t2.fetch_issue, t2.list_comments, t2.post_comment, t2.edit_body)
+    assert await plan_tick(g2, c2) == "graph rejected"
+    assert t2.comments == [] and t2.edits == 0 and store2.get_goal("g2").plan_state == "clarifying"
+    assert draft.parse_graph([{"key": "a"}]) is None and draft.parse_graph([]) is None
+    ok = {"key": "a", "title": "A", "done_when": ["`f()` is 1"], "scope": ["devclaw/plan/"], "est_changed_lines": 5}
+    assert draft.parse_graph([ok]) is not None
+    for field, value in (("blocked_by", "store"), ("blocked_by", [1]), ("scope", "devclaw/plan/"), ("done_when", [None])):
+        assert draft.parse_graph([{**ok, field: value}]) is None
+    store2.close()
+
+
+async def test_a_failed_body_write_after_the_graph_post_is_idle_on_the_next_tick(world):
+    goal, ctx, thread, sessions, answers, store = world
+    answers.extend([_out(PLAN), _out(PLAN)])
+
+    async def refuse(repo_url, number, body):
+        return False
+    ctx.edit_body = refuse
+    assert await plan_tick(goal, ctx) == "write failed"
+    posted = len(thread.comments)
+    assert await plan_tick(store.get_goal("g"), ctx) == "idle"
+    assert len(sessions) == 1 and len(thread.comments) == posted
