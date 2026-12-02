@@ -743,7 +743,7 @@ async def test_a_goal_waiting_with_nothing_in_flight_shows_an_attention_row_with
     g = store.get_goal(goal.id)
     assert g.stall_kind == case and g.stall_since
     last = store.latest_task_for_goal(goal.id)
-    row = attention(g.to_dict(), last, [], None, {})
+    row = attention(g.to_dict(), last, [], json.loads(g.last_seen_json or "null"), {})  # the fingerprint as the spawn left it
     assert row and row["kind"] == case and row["since"] == g.stall_since and row["question"]
     env = _goal_envelope(g, last)
     assert env["detail"] == case and env["since"].startswith("20")
