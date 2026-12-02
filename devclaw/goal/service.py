@@ -11,11 +11,11 @@ import json
 import sys
 from typing import Optional
 
-from .. import config as _config
+from .. import claim as _claim, config as _config
 from ..engine.practices import size_of
 from ..engine.workspace import remove_goal_checkout
 from ..state_store import Goal, StateStore, _now_ms
-from . import github as _gh, self_deploy as _self_deploy
+from . import self_deploy as _self_deploy
 from .notify import HttpNotifier, Notifier, NullNotifier
 from .tick import SPAWNING, TickContext, tick_goal
 from .world import WorldReader
@@ -137,18 +137,13 @@ class GoalService:
             overlap = sorted(set(other.issues) & set(issues))
             if other.repo_url == repo_url and overlap:
                 raise ValueError(f"issue(s) {overlap} already belong to open goal {other.id!r} — cancel it first")
-        fetched = []
-        for n in issues:
-            issue = await self._ctx.world.issue(repo_url, n)  # raises IssueError loudly
-            if _gh.READY_LABEL not in issue.labels:
-                raise ValueError(f"issue #{n} does not carry the {_gh.READY_LABEL!r} label — shape it first")
-            fetched.append((issue.title, issue.body))
-        goal = self._store.create_goal(
+        fetched = [await self._ctx.world.issue(repo_url, n) for n in issues]  # raises IssueError loudly
+        goal = await _claim.create_claimed(repo_url, fetched, lambda: self._store.create_goal(
             id=goal_id, project_id=project_id, workspace_dir=workspace_dir, repo_url=repo_url,
-            objective=objective or "; ".join(t for t, _ in fetched if t)[:300],
-            issues=list(issues), branch=f"goal/{goal_id}", size=size_of(fetched),
+            objective=objective or "; ".join(i.title for i in fetched if i.title)[:300],
+            issues=list(issues), branch=f"goal/{goal_id}", size=size_of([(i.title, i.body) for i in fetched]),
             plan_state="executing",  # a coding goal: its issue is already the plan (#1085)
-        )
+        ), lambda n: any(g.repo_url == repo_url and n in g.issues for g in self._store.list_goals(open_only=True)))
         if self._registry is not None:
             try:
                 self._registry.link_goal(project_id, goal_id)
@@ -171,6 +166,7 @@ class GoalService:
                 self._queue.cancel_task(t.id)
         self._store.close_goal(goal_id, "cancelled")
         await asyncio.to_thread(remove_goal_checkout, goal.workspace_dir, goal_id)
+        await _claim.release_claims(goal)
         return self.get_goal(goal_id)
 
     async def decide(self, goal_id: str, text: str) -> dict:

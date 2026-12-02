@@ -12,6 +12,7 @@ Migration idiom: ``CREATE TABLE IF NOT EXISTS`` plus idempotent ``ALTER TABLE
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 from typing import Callable
@@ -78,6 +79,14 @@ def bootstrap(db: sqlite3.Connection, lock: threading.RLock, commit: Callable[[]
               parent_issue_repo   TEXT,
               parent_issue_number INTEGER
             );
+            -- one row per issue of an OPEN goal: the unique key that makes a second
+            -- goal on the same issue impossible (#1065); close_goal deletes the rows
+            CREATE TABLE IF NOT EXISTS goal_issues (
+              repo_url        TEXT NOT NULL,
+              issue           INTEGER NOT NULL,
+              goal_id         TEXT NOT NULL,
+              PRIMARY KEY (repo_url, issue)
+            );
             CREATE TABLE IF NOT EXISTS decisions (
               id              INTEGER PRIMARY KEY AUTOINCREMENT,
               goal_id         TEXT NOT NULL,
@@ -104,6 +113,7 @@ def bootstrap(db: sqlite3.Connection, lock: threading.RLock, commit: Callable[[]
         except sqlite3.OperationalError:
             pass  # already there
         _migrate_goal_plan(db)
+        _migrate_goal_issues(db)
         db.executescript(
             """
             CREATE INDEX IF NOT EXISTS idx_tasks_status      ON tasks(status);
@@ -134,3 +144,14 @@ def _migrate_goal_plan(db: sqlite3.Connection) -> None:
             db.execute(f"ALTER TABLE goals ADD COLUMN {col} {decl}")
         except sqlite3.OperationalError:
             pass  # already there
+
+
+def _migrate_goal_issues(db: sqlite3.Connection) -> None:
+    """#1065: the open goals of a database that predates ``goal_issues`` take their
+    rows. ``OR IGNORE``: a pre-existing duplicate keeps its first holder and never
+    stops the boot."""
+    for goal_id, repo_url, issues_json in db.execute(
+            "SELECT id, repo_url, issues_json FROM goals WHERE outcome IS NULL ORDER BY created_at").fetchall():
+        for n in json.loads(issues_json or "[]"):
+            db.execute("INSERT OR IGNORE INTO goal_issues (repo_url, issue, goal_id) VALUES (?, ?, ?)",
+                       (repo_url or "", int(n), goal_id))

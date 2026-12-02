@@ -44,6 +44,14 @@ class IllegalPlanTransition(ValueError):
     """A plan-state move outside ``PLAN_TRANSITIONS``."""
 
 
+class IssueHeld(ValueError):
+    """An open goal already holds one of these issues (the ``goal_issues`` unique key)."""
+
+    def __init__(self, repo_url: str, issues: "list[int]") -> None:
+        super().__init__(f"issue(s) {issues} in {repo_url or '(no repo)'} already belong to an open goal")
+        self.issues = issues
+
+
 def _now_ms() -> int:
     return int(time.time() * 1000)
 

@@ -18,6 +18,7 @@ from .rows import (
     Decision,
     Goal,
     IllegalPlanTransition,
+    IssueHeld,
     PlanState,
     Task,
     TaskEvent,
@@ -31,4 +32,5 @@ __all__ = [
     "SQLITE_BUSY_TIMEOUT_MS", "_now_ms", "EXITS", "EXIT_BLOCKED", "EXIT_DELIVERED",
     "EXIT_DONE", "EXIT_INTERRUPTED", "EXIT_NOTHING", "EXIT_REFUSED", "EXIT_REVIEW",
     "PLAN_STATES", "PLAN_TRANSITIONS", "PlanState", "IllegalPlanTransition",
+    "IssueHeld",
 ]

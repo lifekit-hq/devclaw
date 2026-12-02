@@ -60,7 +60,11 @@ advances once it executes, and which never spawns a coding session:
    issue, every comment on the issue and the PR, the credentials that probe
    green. Each issue's labels are read live: one without `ready` gets a single
    `<!-- devclaw:notice -->` comment and the goal keeps running; `create_goal`
-   refuses such an issue outright.
+   refuses such an issue outright. It also refuses an issue already carrying
+   `devclaw:claimed`, sets that label before it inserts the goal (`devclaw/claim.py`),
+   and the `goal_issues` primary key (repo, issue) lets one open goal hold an
+   issue; a close or cancel clears the label, and a failed create clears only the
+   labels no open goal holds.
 3. PR merged → close the goal `achieved`.
 4. The last session ended `BLOCKED` and its question is not on the thread yet →
    post it (a `<!-- devclaw:block -->` record) and ping once.
@@ -161,7 +165,7 @@ posted again once for it, with no session spawned. The class is never stored
 |---|---|
 | Safety | one treehouse worktree per goal (`engine/workspace.py`, leased at the first spawn, returned on close) — **not a filesystem sandbox**; the credential strip at every spawn site (`credentials.session_env`), `credentials.py` as the one registry |
 | Money | the pause classifier (`loom/limits.py`) + `set_global_pause`; `DEVCLAW_GOAL_SESSIONS_PER_DAY`; `DEVCLAW_MAX_CONCURRENT`; the workspace breaker (`queue/admission.py`); planning sessions run inline in the sweep and are exempt from the last two — they are bounded by owner replies, at most 3 rounds per plan |
-| State | `state_store/`: only the TaskQueue mutates task rows; the goal layer writes goals, decisions and `last_seen`; one `transaction()` |
+| State | `state_store/`: only the TaskQueue mutates task rows; the goal layer writes goals, decisions and `last_seen`; one `transaction()`; `goal_issues` keys each open goal's issues, so a second goal on one issue fails |
 | Verdict | the project's CI on the delivered head (`goal/github.py`), the session's verify run, the passed no-mistakes run the engine requires before a hand-off counts (`engine/claude.py`), the done-gate validator |
 | Protocol | the engine request (`engine/__init__.py`), the four exit lines, the review JSON, the MCP tools |
 
@@ -379,7 +383,7 @@ devclaw/skills/      the worker-kind instructions the engine prepends (_common.m
 devclaw/state_store/ core.py · schema.py · rows.py · control.py · events.py · goals.py · preferences.py
 devclaw/plan/        lint.py (four checks a drafted sub-issue passes before it is filed; pure, #1086) · approve.py + writer.py (files the linted graph as sub-issues + blocked_by edges, resumable from the parent's marked sub-issues, labels leaves ready last — at most `DEVCLAW_GRAPH_PARALLEL` of them, lowest number first, `advance.py` frees the rest — planned → executing, #1089) · advance.py (each sweep: labels an open sibling ready once its blockers close, while fewer than `DEVCLAW_GRAPH_PARALLEL` siblings carry it, lowest number first; the last close closes the parent and the goal, #1090) · graph.py (read_graph: a planned goal's parent, sub-issue nodes with labels and PR, and `blocked_by` edges in one GraphQL read, served by `GET /api/goals/<id>/graph`, #1088) · session.py + plan.md (one planning tick for a `clarifying` goal: numbered question rounds on the parent issue, the owner reply read as answers, the plan written into the parent body, then `planned`; an unanswered round, or a thread a failed attempt already saw, spawns no session; the sweep ticks every `clarifying` plan goal with `runner.py`, a read-only `claude -p` that has only `Read`/`Grep`/`Glob`, and `create_plan_goal` starts one, #1087, #1115) · draft.py (the final round's sub-issue graph: parsed strictly, lint-clean or never written, posted on the parent as one `devclaw:plan_graph` comment, read back by `/api/goals/<id>/plan` and Approve, #1110)
 devclaw/loom/        limits.py · untrusted.py
-devclaw/credentials.py · probes.py · config.py · project_registry.py · doctor/ · cli.py · envelopes.py (read-only `devclaw tasks --json` export of open goals and tasks, #1061) · scorecard/ (`devclaw scorecard --since`: devclaw vs firstmate merge rate, issue-to-merge hours, interventions, 14-day reverts, read from merged PRs as a report, never as state; a PR is attributed by its branch prefix only, `goal/` devclaw and `fm/` firstmate, never by a marker quoted in its body, #1096, #1114)
+devclaw/credentials.py · probes.py · config.py · project_registry.py · doctor/ · cli.py · claim.py (the `devclaw:claimed` label verbs `create_goal` and a goal's close call, #1065) · envelopes.py (read-only `devclaw tasks --json` export of open goals and tasks, #1061) · scorecard/ (`devclaw scorecard --since`: devclaw vs firstmate merge rate, issue-to-merge hours, interventions, 14-day reverts, read from merged PRs as a report, never as state; a PR is attributed by its branch prefix only, `goal/` devclaw and `fm/` firstmate, never by a marker quoted in its body, #1096, #1114)
                      · intake.py (autonomous issue intake before each goal sweep, only an executing plan goal's sub-issues unless `DEVCLAW_LEGACY_INTAKE`, #1075)
 frontend/            the console: an Angular PWA on @lifekit-hq/ui, built into devclaw/server/console_dist and served at /console
 ```
