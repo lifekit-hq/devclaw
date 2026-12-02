@@ -314,8 +314,8 @@ test('the goal page draws the planned task graph, one colored node per sub-issue
   expect(await status(64)).toBe('blocked');
   expect(await status(65)).toBe('blocked');
   expect(await status(66)).toBe('queued');
-  // One edge per blocked_by link, and the two parallel branches stand in one column.
+  // One edge per blocked_by link, and the two parallel branches stand in one row.
   await expect(graph.locator('svg path')).toHaveCount(5);
-  const left = (n: number) => graph.locator(`[data-node="${n}"]`).evaluate(e => (e as HTMLElement).style.left);
-  expect(await left(62)).toBe(await left(63));
+  const top = (n: number) => graph.locator(`[data-node="${n}"]`).evaluate(e => (e as HTMLElement).style.top);
+  expect(await top(62)).toBe(await top(63));
 });
