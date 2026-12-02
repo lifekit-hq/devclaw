@@ -61,11 +61,13 @@ def _issue_url(goal: dict) -> str:
 def attention(goal: dict, last: Optional[Task], decisions: list[Decision],
               last_seen: Optional[dict], control: dict) -> Optional[dict]:
     """``None`` when the goal needs nothing; else the row of data-model §2."""
-    if goal.get("outcome") or last is None or last.status in ("pending", "running"):
+    if goal.get("outcome") or (last is not None and last.status in ("pending", "running")):
         return None
     row: Optional[dict] = None
-    since = last.completed_at or last.created_at
-    if last.exit == EXIT_BLOCKED:
+    since = (last.completed_at or last.created_at) if last is not None else int(goal.get("createdAt") or 0)
+    if last is None:
+        pass
+    elif last.exit == EXIT_BLOCKED:
         b = _donegate.block_fields(last.result_json, last.exit_detail)
         if b["kind"] == "env":
             row = {"kind": "env", "question": f"waiting for {b['item'] or 'a credential'}",

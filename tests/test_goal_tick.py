@@ -694,27 +694,27 @@ async def test_a_label_removed_after_creation_is_reported_on_the_next_round_and_
 # ---- #1066: a goal that waits with nothing in flight says so ------------------------------------
 
 async def _stalled(harness, case):
-    """Drive a goal into one non-progressing state; return the outcome word."""
+    """Drive a goal to the brink of one non-progressing state; return the context of the tick that stalls it."""
     store, queue, rec, goal, ctx = harness
     if case == "unleased":
         async def no_lease(*_a):
             raise RuntimeError("pool exhausted")
         c = ctx(FakeWorld())
         c.lease = no_lease
-        return await tick_goal(goal, c)
+        return c
     await tick_goal(goal, ctx(FakeWorld(issues=[SCOPED])))
     t = _sessions(store, goal.id)[0]
     store.claim_pending(t.id)
     store.mark_done(t.id, "{}", pr_url="u", exit=EXIT_DONE)
     green = gh.PrFacts("open", 5, "u", "abc123", ci="green")
     if case == "ci pending":
-        return await tick_goal(goal, ctx(FakeWorld(pr=gh.PrFacts("open", 5, "u", "abc123", ci="pending"))))
+        return ctx(FakeWorld(pr=gh.PrFacts("open", 5, "u", "abc123", ci="pending")))
     if case == "unreadable":
-        return await tick_goal(goal, ctx(FakeWorld(pr=gh.PrFacts("unknown", ci_detail="gh down"))))
+        return ctx(FakeWorld(pr=gh.PrFacts("unknown", ci_detail="gh down")))
     if case == "SCOPE_EXCEEDED":
         over = ("devclaw/goal/donegate.py", "devclaw/goal/world.py")
         record = _comment(40, 5, "x", "scope", head="abc123", task=t.id)
-        return await tick_goal(goal, ctx(FakeWorld(issues=[SCOPED], pr=green, files=over, comments=[record])))
+        return ctx(FakeWorld(issues=[SCOPED], pr=green, files=over, comments=[record]))
     body = "## Done when\n- the migration drops the old table"
     issues = [gh.Issue(1, "t", body, "open", ("ready",))]
     await tick_goal(goal, ctx(FakeWorld(pr=green, issues=issues, files=("a.py",))))
@@ -722,19 +722,24 @@ async def _stalled(harness, case):
     store.claim_pending(review.id)
     verdict = '```json\n{"achieved": true, "clauses": [{"clause": "c", "satisfied": true, "evidence": "x"}]}\n```'
     store.mark_done(review.id, json.dumps({"agent_output": verdict}), exit=EXIT_REVIEW)
-    return await tick_goal(goal, ctx(FakeWorld(pr=green, issues=issues, files=("migrations/0001.sql",))))
+    return ctx(FakeWorld(pr=green, issues=issues, files=("migrations/0001.sql",)))
 
 
-@pytest.mark.parametrize("case", ["ci pending", "unreadable", "unleased", "SCOPE_EXCEEDED", "hard to reverse"])
+_STALL_OUTCOME = {"ci pending": "ci pending", "unreadable": "unreadable", "unleased": "unleased",
+                  "SCOPE_EXCEEDED": "blocked", "hard to reverse": "blocked"}
+
+
+@pytest.mark.parametrize("case", list(_STALL_OUTCOME))
 async def test_a_goal_waiting_with_nothing_in_flight_shows_an_attention_row_with_since(harness, case):
     """Fail-loud: every non-progressing state records a stall the console's
-    attention row and the #1061 export both carry, `since` kept across ticks and
-    cleared the moment the goal moves."""
+    attention row and the #1061 export both carry, `since` kept across repeat
+    ticks and cleared the moment a tick moves the goal."""
     from devclaw.envelopes import _goal_envelope
     from devclaw.server.routes._attention import attention
 
     store, queue, rec, goal, ctx = harness
-    await _stalled(harness, case)
+    stalling = await _stalled(harness, case)
+    assert await tick_goal(goal, stalling) == _STALL_OUTCOME[case]
     g = store.get_goal(goal.id)
     assert g.stall_kind == case and g.stall_since
     last = store.latest_task_for_goal(goal.id)
@@ -742,10 +747,25 @@ async def test_a_goal_waiting_with_nothing_in_flight_shows_an_attention_row_with
     assert row and row["kind"] == case and row["since"] == g.stall_since and row["question"]
     env = _goal_envelope(g, last)
     assert env["detail"] == case and env["since"].startswith("20")
-    assert env["state"] == ("input-required" if case in ("SCOPE_EXCEEDED", "hard to reverse") else env["state"])
-    # the stall's age survives the next tick; a moving goal clears it
-    first = g.stall_since
-    store.set_goal_stall(goal.id, case, "again")
-    assert store.get_goal(goal.id).stall_since == first
-    store.clear_goal_stall(goal.id)
-    assert attention(store.get_goal(goal.id).to_dict(), last, [], None, {}) is None or last.exit != EXIT_DONE
+    assert (env["state"] == "input-required") == (case in ("SCOPE_EXCEEDED", "hard to reverse"))
+
+    store._db.execute("UPDATE goals SET stall_since = 1 WHERE id = ?", (goal.id,))
+    store._db.commit()
+    assert await tick_goal(store.get_goal(goal.id), stalling) == _STALL_OUTCOME[case]
+    assert store.get_goal(goal.id).stall_since == 1  # a repeat stall is one long wait
+
+    moving = FakeWorld(pr=gh.PrFacts("open", 5, "u", "abc123", ci="green")) if case != "unleased" else FakeWorld()
+    assert await tick_goal(store.get_goal(goal.id), ctx(moving)) in ("spawned", "gate", "resumed", "closed")
+    assert store.get_goal(goal.id).stall_kind is None
+
+
+async def test_a_new_goal_whose_first_read_fails_shows_an_attention_row(harness):
+    """Review-1 of #1066: the row exists before any session ran."""
+    from devclaw.server.routes._attention import attention
+
+    store, queue, rec, goal, ctx = harness
+    assert await tick_goal(goal, ctx(FakeWorld(pr=gh.PrFacts("unknown", ci_detail="gh down")))) == "unreadable"
+    g = store.get_goal(goal.id)
+    assert store.latest_task_for_goal(goal.id) is None
+    row = attention(g.to_dict(), None, [], None, {})
+    assert row and row["kind"] == "unreadable" and row["since"] == g.stall_since
