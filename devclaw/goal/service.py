@@ -50,12 +50,8 @@ class GoalService:
         self.last_tick_at_ms: Optional[int] = None
 
     async def brief_for(self, row) -> str:
-        """The brief of a session about to run, built from the issue as it reads NOW (decision
-        0019: the issue owns the contract; a row stores only its ref). Raises when the world
-        cannot be read, so the row never runs on stale or missing text."""
-        goal = self._store.get_goal(row.parent_goal_id)
-        if goal is None:
-            raise LookupError(f"goal {row.parent_goal_id} is gone")
+        """The brief, built from the issue as it reads NOW (decision 0019); raises when it cannot be read."""
+        goal = self._goal(row.parent_goal_id)
         world = await self._ctx.world.read(goal)
         if world.pr.state == "unknown" or len(world.issues) < len(goal.issues):
             raise LookupError("the goal's issues or PR could not be read")

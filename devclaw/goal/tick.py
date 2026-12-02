@@ -57,14 +57,9 @@ async def _ping(ctx: TickContext, text: str) -> None:
     except Exception: pass  # noqa: BLE001 — a ping never breaks a tick
 
 
-def goal_ref(goal: Goal) -> str:
-    """What a session row stores of the contract: the issues' address, never their text (decision 0019)."""
-    return f"{_gh.owner_repo(goal.repo_url) or goal.repo_url}#{','.join(str(n) for n in goal.issues)}"
-
-
 async def _spawn(ctx: TickContext, goal: Goal, world: World, kind: str, outcome: str, refused: str = "") -> str:
     """Create the row inside one transaction with the fingerprint it was given,
-    in the goal's leased worktree. The brief is built from the live issue when the row runs. No worktree, no session: the row settles
+    in the goal's leased worktree. No worktree, no session: the row settles
     ``INTERRUPTED`` with the lease error, so the next tick tries again."""
     checkout, unplaced = goal.workspace_dir, None
     try:
@@ -74,7 +69,8 @@ async def _spawn(ctx: TickContext, goal: Goal, world: World, kind: str, outcome:
         ctx.log(goal.id, unplaced)
     with ctx.store.transaction():
         ctx.queue.submit(  # type: ignore[attr-defined]
-            kind=kind, workspace_dir=checkout, goal=goal_ref(goal), verify_cmd=None,
+            kind=kind, workspace_dir=checkout, verify_cmd=None,
+            goal=f"{_gh.owner_repo(goal.repo_url) or goal.repo_url}#{','.join(map(str, goal.issues))}",  # the ref, never the text
             deliver=(kind != "review_repository"), parent_goal_id=goal.id,
             target_branch=goal.branch, project_id=goal.project_id, pump=False,
             unplaced=unplaced, refused=refused,
