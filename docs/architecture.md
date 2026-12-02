@@ -60,7 +60,10 @@ advances once it executes, and which never spawns a coding session:
    issue, every comment on the issue and the PR, the credentials that probe
    green. Each issue's labels are read live: one without `ready` gets a single
    `<!-- devclaw:notice -->` comment and the goal keeps running; `create_goal`
-   refuses such an issue outright.
+   refuses such an issue outright. It also refuses an issue already carrying
+   `devclaw:claimed`, sets that label before it inserts the goal, and the
+   `goal_issues` primary key (repo, issue) lets one open goal hold an issue; a
+   close or cancel clears the label.
 3. PR merged → close the goal `achieved`.
 4. The last session ended `BLOCKED` and its question is not on the thread yet →
    post it (a `<!-- devclaw:block -->` record) and ping once.
@@ -161,7 +164,7 @@ posted again once for it, with no session spawned. The class is never stored
 |---|---|
 | Safety | one treehouse worktree per goal (`engine/workspace.py`, leased at the first spawn, returned on close) — **not a filesystem sandbox**; the credential strip at every spawn site (`credentials.session_env`), `credentials.py` as the one registry |
 | Money | the pause classifier (`loom/limits.py`) + `set_global_pause`; `DEVCLAW_GOAL_SESSIONS_PER_DAY`; `DEVCLAW_MAX_CONCURRENT`; the workspace breaker (`queue/admission.py`); planning sessions run inline in the sweep and are exempt from the last two — they are bounded by owner replies, at most 3 rounds per plan |
-| State | `state_store/`: only the TaskQueue mutates task rows; the goal layer writes goals, decisions and `last_seen`; one `transaction()` |
+| State | `state_store/`: only the TaskQueue mutates task rows; the goal layer writes goals, decisions and `last_seen`; one `transaction()`; `goal_issues` keys each open goal's issues, so a second goal on one issue fails |
 | Verdict | the project's CI on the delivered head (`goal/github.py`), the session's verify run, the passed no-mistakes run the engine requires before a hand-off counts (`engine/claude.py`), the done-gate validator |
 | Protocol | the engine request (`engine/__init__.py`), the four exit lines, the review JSON, the MCP tools |
 
