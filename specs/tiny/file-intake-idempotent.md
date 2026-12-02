@@ -40,14 +40,22 @@
 - **The key lives on the forge**: a label `intake:<fingerprint>` on the issue.
   Label filtering on the issues API is strongly consistent (search is not), and
   GitHub stays the state — the host stores nothing (pillar 5).
-- **Count**: the issue body starts with `<!-- devclaw:intake fp=… count=N -->`
-  and a visible `**Occurrences:** N` line; a repeat bumps both and posts a
-  comment carrying the latest occurrence.
+- **Count**: derived from the append-only occurrence comments (the filing that
+  opened the issue plus one per `devclaw:occurrence` comment), never read back
+  from the body and incremented. The body starts with
+  `<!-- devclaw:intake fp=… count=N -->` and a visible `**Occurrences:** N`
+  line as a display; a repeat posts its occurrence comment, re-derives the
+  count and rewrites both.
 - **Closed**: a closed issue with the fingerprint is not reopened; a new issue
   is opened that names the closed one.
-- **Concurrency**: one process-wide lock per (repo, fingerprint) around
-  look-up + create/update. devclaw is the only writer through this door, so a
-  single-process lock closes the check-then-create race.
+- **Concurrency** (#1068): a process-wide lock per (repo, fingerprint) orders
+  callers inside one process only. Across processes the forge arbitrates: after
+  creating, the call re-lists the fingerprint's open issues; the lowest open
+  number survives, and a later duplicate comments, closes itself as
+  `not_planned` and counts its occurrence onto the survivor. Counting onto an
+  open issue always targets the lowest open number, so both sites share one
+  survivor rule. A closed `not_planned` duplicate is skipped when naming the
+  closed predecessor.
 - Any `gh` failure raises `ToolError`; nothing is reported filed that is not.
 
 ## Done when
@@ -57,5 +65,6 @@
   URL and count; no second issue.
 - The same fingerprint in another repo is a separate issue.
 - A closed issue with the fingerprint yields a new issue referencing it.
-- A concurrent double call yields one issue, count 2.
+- A concurrent double call yields one issue, count 2 — in one process, and
+  across two processes (one open issue survives, the other is closed).
 - The tool description says how to pass the repo (`project_id`) and the fingerprint.
