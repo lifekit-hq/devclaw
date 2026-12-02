@@ -40,8 +40,8 @@ if TYPE_CHECKING:
 
 #: usage-limit pause → requeue cycles one task gets before it is failed.
 MAX_PAUSE_REQUEUES = 5
-#: how long dispatch waits before a row whose issue could not be read is tried again.
-UNREADABLE_PAUSE_S = 300
+#: how long a row whose issue could not be read is held out of dispatch (that row only).
+UNREADABLE_RETRY_S = 300
 
 #: the session's exit line — last match wins (the engine already turned a
 #: ``BLOCKED:`` line into a blocked result; this reads the other three).
@@ -151,11 +151,11 @@ class SettleMixin:
                 goal = await self._rebrief(row)
             except Exception as err:  # noqa: BLE001
                 reason = f"issue unreadable ({row.goal}): {err}"
-                self._store.set_global_pause(_now_ms() + UNREADABLE_PAUSE_S * 1000, reason[:160])
-                self._store.requeue_task(task_id, started=False)
+                self._store.requeue_task(task_id, started=False,
+                                         retry_after=_now_ms() + UNREADABLE_RETRY_S * 1000)
                 self._store.append_event(task_id=task_id, type="paused", source="devclaw",
                                          payload_json=json.dumps({"reason": reason}))
-                sys.stderr.write(f"task-queue: {task_id} {reason} — paused {UNREADABLE_PAUSE_S}s, requeued\n")
+                sys.stderr.write(f"task-queue: {task_id} {reason} — row held {UNREADABLE_RETRY_S}s, requeued\n")
                 return
 
         # 1. place the goal branch (a pause-resume keeps the tree as it is)

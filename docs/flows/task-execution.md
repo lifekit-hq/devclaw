@@ -21,7 +21,7 @@ tick again (settle wakes it)
 **Fails if** — every hop names its failure:
 
 - the world cannot be read → `unreadable`, nothing spawns, logged;
-- the row's issue cannot be read when it runs (a row stores only the issue ref; its brief is built from the live issue at every launch, #1067) → the row requeues untouched, dispatch pauses `UNREADABLE_PAUSE_S` with `issue unreadable (<ref>)` recorded, and it never runs on stale text;
+- the row's issue cannot be read when it runs (a row stores only the issue ref; its brief is built from the live issue at every launch, #1067) → the row requeues untouched and only that row is held out of dispatch for `UNREADABLE_RETRY_S` (`issue unreadable (<ref>)` recorded on its `paused` event; the account-wide pause is untouched), and it never runs on stale text;
 - no treehouse worktree can be leased, or treehouse cannot say whether the goal already holds one → `unleased`: an `INTERRUPTED` task is recorded carrying the lease error (`workspace prep failed: no worktree leased: …`) and no session runs; the next tick retries — each retry is another row, so it stops at the goal's daily session cap (`DEVCLAW_GOAL_SESSIONS_PER_DAY`) — and the retry runs as `implement_feature` in a fresh session, like any interrupted task's successor;
 - the goal checkout cannot be placed on the branch → `INTERRUPTED`; the next tick starts a fresh session;
 - the engine refuses (missing skills) → `INTERRUPTED`;

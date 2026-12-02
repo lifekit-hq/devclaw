@@ -30,6 +30,7 @@ _TASK_COLUMNS = (
     ("notified", "INTEGER NOT NULL DEFAULT 0"),
     ("session_id", "TEXT"),
     ("refused", "TEXT NOT NULL DEFAULT ''"),
+    ("retry_after", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 

@@ -7,16 +7,24 @@ import pytest
 
 from devclaw.engine import EngineRequest
 from devclaw.goal import github as gh
+from devclaw.queue import settle
 from devclaw.goal.service import GoalService
 from devclaw.goal.tick import tick_goal
 from devclaw.goal.world import WorldReader
-from devclaw.state_store import StateStore
+from devclaw.state_store import StateStore, _now_ms, core
 from devclaw.task_queue import TaskQueue
 
 from test_goal_tick import FakeWorld, Recorder, _lease_in_place
 
 REPO = "https://github.com/o/r"
 EDITED = [gh.Issue(1, "Add /health", "## Done when\n- /health returns 204 with no body", "open", ("ready",))]
+
+
+@pytest.fixture(autouse=True)
+def _no_workspace_prep(monkeypatch):
+    async def placed(*_a, **_k):
+        return "goal/g1"
+    monkeypatch.setattr(settle, "prepare_workspace", placed)
 
 
 @pytest.fixture()
@@ -50,8 +58,8 @@ async def test_a_session_runs_on_the_issue_as_it_reads_at_launch_and_the_row_hol
     row = store.list_tasks(parent_goal_id="g1", limit=5)[0]
     assert row.goal == "o/r#1" and "returns 200" not in row.goal
 
-    world.issues = EDITED  # the Done when changes while the session is paused
-    await queue.drain()
+    await queue.drain()  # the first session hits the quota limit and pauses
+    world.issues = EDITED  # the Done when changes while it is paused
     store.clear_global_pause()
     queue.pump()
     await queue.drain()
@@ -62,7 +70,7 @@ async def test_a_session_runs_on_the_issue_as_it_reads_at_launch_and_the_row_hol
     assert "Resuming after an interruption" in seen[1]
 
 
-async def test_an_unreadable_issue_pauses_the_row_and_never_runs_on_stale_text(store, tmp_path):
+async def test_an_unreadable_issue_holds_only_its_row_and_never_runs_on_stale_text(store, tmp_path, monkeypatch):
     world, seen = FakeWorld(), []
 
     async def runner(req: EngineRequest):
@@ -82,11 +90,15 @@ async def test_an_unreadable_issue_pauses_the_row_and_never_runs_on_stale_text(s
 
     row = store.list_tasks(parent_goal_id="g1", limit=5)[0]
     assert seen == [] and row.status == "pending" and row.pause_count == 0
-    until, reason = store.global_pause()
-    assert until > 0 and "issue unreadable (o/r#1)" in reason
+    assert row.retry_after > _now_ms()
+    assert store.global_pause()[0] == 0  # one goal's fault never pauses the account
 
-    svc._ctx.world = readable  # the issue reads again; the pause lifts
-    store.clear_global_pause()
+    queue.pump()  # held: the next tick does not relaunch it
+    await queue.drain()
+    assert seen == []
+
+    svc._ctx.world = readable  # the issue reads again and the hold has passed
+    monkeypatch.setattr(core, "_now_ms", lambda: row.retry_after + 1)
     queue.pump()
     await queue.drain()
     assert len(seen) == 1 and "returns 200" in seen[0]
