@@ -59,8 +59,8 @@ class Scorecard:
 
 
 def executor_of(pr: PR) -> Optional[str]:
-    """devclaw: a ``devclaw:`` marker in the body or a ``goal/`` branch; firstmate: an ``fm/`` branch."""
-    if _MARKER in pr.body or pr.head_ref.startswith("goal/"):
+    """By branch prefix only: ``goal/`` is devclaw, ``fm/`` is firstmate. A body may quote any marker."""
+    if pr.head_ref.startswith("goal/"):
         return "devclaw"
     if pr.head_ref.startswith("fm/"):
         return "firstmate"
