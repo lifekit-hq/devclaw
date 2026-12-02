@@ -21,14 +21,14 @@ import json
 import re
 import sys
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Awaitable, Callable, Optional
 
 from ..engine import EngineEvent, EngineRequest
 from ..engine.workspace import WorkspaceError, prepare_workspace
 from ..loom.limits import classify_failure, pause_seconds
 from ..state_store import (
     EXIT_BLOCKED, EXIT_DELIVERED, EXIT_DONE, EXIT_INTERRUPTED, EXIT_NOTHING,
-    EXIT_REVIEW, TaskKind, _now_ms,
+    EXIT_REVIEW, Task, TaskKind, _now_ms,
 )
 from ..task_git import (
     _git_commit_exists_sync, _git_head_sync, _git_tracked_changes_sync, _wip_commit_sync,
@@ -40,6 +40,8 @@ if TYPE_CHECKING:
 
 #: usage-limit pause → requeue cycles one task gets before it is failed.
 MAX_PAUSE_REQUEUES = 5
+#: how long a row whose issue could not be read is held out of dispatch (that row only).
+UNREADABLE_RETRY_S = 300
 
 #: the session's exit line — last match wins (the engine already turned a
 #: ``BLOCKED:`` line into a blocked result; this reads the other three).
@@ -113,6 +115,7 @@ class SettleMixin:
     if TYPE_CHECKING:
         _store: StateStore
         _runner: Engine
+        _rebrief: "Callable[[Task], Awaitable[str]] | None"
 
         def _pump(self) -> None: ...
         def _fire_settle(self) -> None: ...
@@ -140,6 +143,20 @@ class SettleMixin:
         if row is None:
             return
         resumed = row.pause_count > 0
+
+        # 0. the brief is read from the issue NOW, at every launch: the row holds only its ref. An
+        # unreadable issue pauses the row (nothing placed yet) — it never runs on stale text.
+        if row.parent_goal_id and self._rebrief is not None:
+            try:
+                goal = await self._rebrief(row)
+            except Exception as err:  # noqa: BLE001
+                reason = f"issue unreadable ({row.goal}): {err}"
+                self._store.requeue_task(task_id, started=False,
+                                         retry_after=_now_ms() + UNREADABLE_RETRY_S * 1000)
+                self._store.append_event(task_id=task_id, type="paused", source="devclaw",
+                                         payload_json=json.dumps({"reason": reason}))
+                sys.stderr.write(f"task-queue: {task_id} {reason} — row held {UNREADABLE_RETRY_S}s, requeued\n")
+                return
 
         # 1. place the goal branch (a pause-resume keeps the tree as it is)
         if row.target_branch and not resumed:

@@ -12,33 +12,24 @@ from .. import config as _config
 from .github import gh
 
 
-async def trigger_workflow(slug: str, sha: str = "") -> "tuple[bool, str]":
+async def _trigger(slug: str, sha: str = "") -> "tuple[bool, str]":
     tag = ["-f", f"tag={sha}"] if sha else []
     rc, out = await gh("workflow", "run", "deploy.yml", "-R", slug, "-f", "auto=true", *tag)
     return rc == 0, out
 
-
-_trigger = trigger_workflow
-
 _SETTLE_MS = 3_600_000  # a deploy fired this recently is still landing — not a trail
 
 
-async def main_head(slug: str) -> str:
+async def _main_head(slug: str) -> str:
     rc, out = await gh("api", f"repos/{slug}/commits/main", "--jq", ".sha")
     return out.strip() if rc == 0 else ""
 
 
-_main_head = main_head
-
-
-async def head_images_ready(slug: str, sha: str) -> bool:
+async def _head_images_ready(slug: str, sha: str) -> bool:
     rc, out = await gh("api", f"repos/{slug}/actions/workflows/docker-build.yml/runs"
                        f"?head_sha={sha}&event=push&per_page=1",
                        "--jq", r'.workflow_runs[0] | "\(.status) \(.conclusion)"')
     return rc == 0 and out.strip() == "completed success"
-
-
-_head_images_ready = head_images_ready
 
 
 async def reconcile(state, *, now_ms: int) -> bool:

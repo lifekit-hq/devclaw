@@ -51,12 +51,8 @@ class World:
         return sum(1 for c in self.records("verdict") if c.field("fix") == "1" and c.id > self.last_instruction_id)
 
     def block_exists(self, *, task_id: str = "", head: str = "") -> bool:
-        for c in self.records("block"):
-            if task_id and c.field("task") == task_id:
-                return True
-            if head and c.field("head") == head:
-                return True
-        return False
+        return any((task_id and c.field("task") == task_id) or (head and c.field("head") == head)
+                   for c in self.records("block"))
 
     def verdicts_for_head(self, head: str) -> tuple[_gh.Comment, ...]:
         return tuple(c for c in self.records("verdict") if head and c.field("head") == head)

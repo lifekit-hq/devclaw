@@ -75,14 +75,14 @@ class StateStore(ControlPlaneMixin, EventsMixin, GoalsMixin, PreferencesMixin):
                     verify_cmd: Optional[str] = None, deliver: bool = False,
                     parent_goal_id: Optional[str] = None,
                     target_branch: Optional[str] = None,
-                    project_id: Optional[str] = None) -> None:
+                    project_id: Optional[str] = None, refused: str = "") -> None:
         with self._lock:
             self._db.execute(
                 "INSERT INTO tasks (id, kind, status, workspace_dir, goal, created_at, verify_cmd, "
-                "deliver, parent_goal_id, target_branch, project_id) "
-                "VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)",
+                "deliver, parent_goal_id, target_branch, project_id, refused) "
+                "VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (id, kind, workspace_dir, goal, _now_ms(), verify_cmd, 1 if deliver else 0,
-                 parent_goal_id, target_branch, project_id),
+                 parent_goal_id, target_branch, project_id, refused),
             )
             self._commit()
 
@@ -204,6 +204,16 @@ class StateStore(ControlPlaneMixin, EventsMixin, GoalsMixin, PreferencesMixin):
             ).fetchone()
         return _row_to_task(row) if row else None
 
+    def task_before(self, goal_id: str, task_id: str) -> Optional[Task]:
+        """The goal's task created just before ``task_id`` (what a resumed session's predecessor said)."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT * FROM tasks WHERE parent_goal_id = ? AND created_at < "
+                "(SELECT created_at FROM tasks WHERE id = ?) ORDER BY created_at DESC LIMIT 1",
+                (goal_id, task_id),
+            ).fetchone()
+        return _row_to_task(row) if row else None
+
     def goal_has_live_task(self, goal_id: str) -> bool:
         with self._lock:
             row = self._db.execute(
@@ -232,7 +242,8 @@ class StateStore(ControlPlaneMixin, EventsMixin, GoalsMixin, PreferencesMixin):
     def list_pending(self, *, limit: int = 100) -> list[Task]:
         with self._lock:
             rows = self._db.execute(
-                "SELECT * FROM tasks WHERE status = 'pending' ORDER BY created_at ASC LIMIT ?", (limit,)
+                "SELECT * FROM tasks WHERE status = 'pending' AND retry_after <= ? ORDER BY created_at ASC LIMIT ?",
+                (_now_ms(), limit),
             ).fetchall()
         return [_row_to_task(r) for r in rows]
 
@@ -253,13 +264,15 @@ class StateStore(ControlPlaneMixin, EventsMixin, GoalsMixin, PreferencesMixin):
                 self._commit()
         return ids
 
-    def requeue_task(self, task_id: str) -> bool:
-        """running → pending after a usage-limit pause; ``pause_count`` counts it."""
+    def requeue_task(self, task_id: str, *, started: bool = True, retry_after: int = 0) -> bool:
+        """running → pending after a pause; ``pause_count`` counts the pause of a session that
+        began (``started``), so its next run resumes it — a row that never ran stays fresh.
+        ``retry_after`` (epoch ms) holds only this row out of dispatch until then."""
         with self._lock:
             cur = self._db.execute(
-                "UPDATE tasks SET status = 'pending', started_at = NULL, pause_count = pause_count + 1 "
-                "WHERE id = ? AND status = 'running'",
-                (task_id,),
+                "UPDATE tasks SET status = 'pending', started_at = NULL, pause_count = pause_count + ?, "
+                "retry_after = ? WHERE id = ? AND status = 'running'",
+                (1 if started else 0, retry_after, task_id),
             )
             self._commit()
             return cur.rowcount > 0

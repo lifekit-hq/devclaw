@@ -17,6 +17,7 @@ from ..engine.workspace import remove_goal_checkout
 from ..state_store import Goal, StateStore, _now_ms
 from . import self_deploy as _self_deploy
 from .notify import HttpNotifier, Notifier, NullNotifier
+from .prompts import review_brief, session_brief
 from .tick import SPAWNING, TickContext, tick_goal
 from .world import WorldReader
 
@@ -41,10 +42,22 @@ class GoalService:
             **({"lease": lease} if lease else {}),
         )
         self._tick_seconds = tick_seconds or _config.goal_tick_seconds()
+        if hasattr(queue, "set_rebrief"):
+            queue.set_rebrief(self.brief_for)
         self._wake: Optional[asyncio.Event] = None
         self._loop_task: Optional[asyncio.Task] = None
         self.started_at_ms: Optional[int] = None
         self.last_tick_at_ms: Optional[int] = None
+
+    async def brief_for(self, row) -> str:
+        """The brief, built from the issue as it reads NOW (decision 0019); raises when it cannot be read."""
+        goal = self._goal(row.parent_goal_id)
+        world = await self._ctx.world.read(goal)
+        if world.pr.state == "unknown" or len(world.issues) < len(goal.issues):
+            raise LookupError("the goal's issues or PR could not be read")
+        if row.kind == "review_repository":
+            return review_brief(goal, world)
+        return session_brief(goal, world, self._store.task_before(goal.id, row.id), row.refused)
 
     @property
     def tick_seconds(self) -> int:
