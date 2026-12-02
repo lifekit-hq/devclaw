@@ -319,3 +319,76 @@ test('the goal page draws the planned task graph, one colored node per sub-issue
   const top = (n: number) => graph.locator(`[data-node="${n}"]`).evaluate(e => (e as HTMLElement).style.top);
   expect(await top(62)).toBe(await top(63));
 });
+
+const PLAN = {
+  state: 'clarifying',
+  round: 1,
+  maxRounds: 3,
+  awaitingReply: true,
+  questions: 'Which export formats are in scope?',
+  graph: null,
+  findings: [],
+};
+
+test('the goal page shows the question round and posts the reply to the parent issue', async ({
+  page,
+}) => {
+  const posted: unknown[] = [];
+  await page.route('**/api/goals/g-running/plan', route => route.fulfill({json: PLAN}));
+  await page.route('**/api/goals/g-running/plan/reply', route => {
+    posted.push(route.request().postDataJSON());
+    return route.fulfill({json: {posted: 'https://github.com/o/r/issues/1#c'}});
+  });
+  await page.goto('/console/goals/g-running');
+
+  const planning = page.getByRole('region', {name: 'Planning'});
+  await expect(planning).toContainText('Which export formats are in scope?');
+  await planning.getByRole('textbox', {name: 'Your answer'}).fill('CSV only');
+  await planning.getByRole('button', {name: 'Send answer'}).click();
+
+  await expect.poll(() => posted).toEqual([{text: 'CSV only'}]);
+});
+
+test('a planned goal shows the drafted graph and Approve calls the approve verb', async ({
+  page,
+}) => {
+  let approved = 0;
+  const graph = [
+    {
+      key: 'a',
+      title: 'Add the exporter',
+      body: '',
+      done_when: ['Exports CSV'],
+      scope: 'backend',
+      est_changed_lines: 80,
+      migrations: false,
+      blocked_by: [],
+    },
+    {
+      key: 'b',
+      title: 'Add the button',
+      body: '',
+      done_when: ['Button downloads'],
+      scope: 'frontend',
+      est_changed_lines: 40,
+      migrations: false,
+      blocked_by: ['a'],
+    },
+  ];
+  await page.route('**/api/goals/g-running/plan', route =>
+    route.fulfill({json: {...PLAN, state: 'planned', awaitingReply: false, questions: null, graph}})
+  );
+  await page.route('**/api/goals/g-running/plan/approve', route => {
+    approved += 1;
+    return route.fulfill({json: {approved: true, issues: [11, 12]}});
+  });
+  await page.goto('/console/goals/g-running');
+
+  const planning = page.getByRole('region', {name: 'Planning'});
+  await expect(planning.getByRole('list', {name: 'The drafted graph'})).toContainText(
+    'Add the button'
+  );
+  await planning.getByRole('button', {name: 'Approve'}).click();
+
+  await expect.poll(() => approved).toBe(1);
+});

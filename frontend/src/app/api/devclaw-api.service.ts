@@ -7,6 +7,7 @@ import {
   type GoalDetail,
   type GoalGraph,
   type GoalRow,
+  type PlanState,
   type ProjectRow,
   type RunSchedule,
   type TaskDetail,
@@ -78,6 +79,21 @@ export class DevclawApiService {
   /** The owner's one verb: posted on the issue as an instruction; the next tick reads it. */
   public decide(goalId: string, text: string): Observable<unknown> {
     return this.http.post(`/goals/${id(goalId)}/decide`, {text});
+  }
+
+  /** The planning round, its questions and the drafted graph (404 for a goal with no plan). */
+  public plan(goalId: string): Observable<PlanState> {
+    return this.http.get<PlanState>(`/api/goals/${id(goalId)}/plan`);
+  }
+
+  /** The owner's answer to the questions, posted on the parent issue. */
+  public planReply(goalId: string, text: string): Observable<unknown> {
+    return this.http.post(`/api/goals/${id(goalId)}/plan/reply`, {text});
+  }
+
+  /** Approve the drafted graph: file it under the parent and start executing it. */
+  public planApprove(goalId: string): Observable<unknown> {
+    return this.http.post(`/api/goals/${id(goalId)}/plan/approve`, {});
   }
 
   public holdDispatch(reason: string): Observable<unknown> {

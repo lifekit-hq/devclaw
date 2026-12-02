@@ -221,3 +221,26 @@ export interface GoalGraph {
   nodes: GraphNode[];
   edges: {from: number; to: number}[];
 }
+
+/** One sub-issue of the drafted plan graph (`/api/goals/<id>/plan`). */
+export interface PlanIssue {
+  key: string;
+  title: string;
+  body: string;
+  done_when: string[];
+  scope: string;
+  est_changed_lines: number;
+  migrations: boolean;
+  blocked_by: string[];
+}
+
+/** The planning session as the host reads it from the parent issue. */
+export interface PlanState {
+  state: string;
+  round: number;
+  maxRounds: number;
+  awaitingReply: boolean;
+  questions: string | null;
+  graph: PlanIssue[] | null;
+  findings: unknown[];
+}
