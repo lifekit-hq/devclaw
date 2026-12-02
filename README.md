@@ -46,7 +46,8 @@ described in [`docs/architecture.md`](./docs/architecture.md).
 - **Planning.** The goal graph was removed on 2026-08-31. Since then one goal
   is one issue is one coding session. The plan layer of
   [#1082](https://github.com/lifekit-hq/devclaw/issues/1082) (`devclaw/plan/`)
-  is being built, and its planning session is not yet wired into the tick.
+  is being built; `create_plan_goal` starts a planning goal and the goal sweep runs
+  its read-only planning session.
 - **Being better than firstmate.** No head-to-head has been run. Two merges
   are an anecdote, not a rate.
 - **Unattended nights.** The v0.1 promise was never measured as designed; see
@@ -186,7 +187,7 @@ one session with the world as facts.
 `@devclaw` (the `decide` tool posts one). Everything devclaw itself writes on a
 thread carries a marker and is a fact, never an instruction.
 
-**Tools.** `create_goal`, `get_goal`, `list_goals`, `decide`, `cancel_goal`,
+**Tools.** `create_goal`, `create_plan_goal`, `get_goal`, `list_goals`, `decide`, `cancel_goal`,
 `get_status`, `get_events`; `register_project`, `list_projects`,
 `project_status`, `update_project`, `delete_project`; `get_run_schedule`,
 `set_run_schedule`, `set_operator_hold`, `set_max_concurrent`,

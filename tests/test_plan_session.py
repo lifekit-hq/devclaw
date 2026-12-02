@@ -238,3 +238,111 @@ async def test_a_failed_body_write_after_the_graph_post_is_idle_on_the_next_tick
     posted = len(thread.comments)
     assert await plan_tick(store.get_goal("g"), ctx) == "idle"
     assert len(sessions) == 1 and len(thread.comments) == posted
+
+
+# ---- reachable in the running service (#1115) ---------------------------------------
+
+def _service(tmp_path, thread, run, *, cls=None):
+    from devclaw.goal.world import WorldReader
+    from devclaw.intake import IntakeGoalService
+    from devclaw.project_registry import ProjectRegistry
+    from devclaw.task_queue import TaskQueue
+
+    store = StateStore(str(tmp_path / "svc.db"))
+    registry = ProjectRegistry(str(tmp_path / "svc.db"))
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    registry.create(id="p", name="p", repo_url=f"https://github.com/{REPO}", workspace_dir=str(ws))
+
+    async def never(req):
+        raise AssertionError("a coding session ran")
+    svc = IntakeGoalService(TaskQueue(store, runner=never), store, project_registry=registry,
+                            world_reader=WorldReader(issue=thread.fetch_issue, credentials=lambda: ()),
+                            plan_context=lambda g: PlanContext(store, run, thread.fetch_issue, thread.list_comments,
+                                                               thread.post_comment, thread.edit_body))
+    return svc, store, str(ws)
+
+
+async def test_create_plan_goal_starts_a_clarifying_goal_on_the_parent_issue(tmp_path):
+    svc, store, ws = _service(tmp_path, Thread(), None)
+    out = await svc.create_plan_goal(project_id="p", workspace_dir=ws, repo_url=f"https://github.com/{REPO}", parent_issue=1087)
+    assert out["planState"] == "clarifying" and out["parentIssue"] == {"repo": REPO, "number": 1087}
+    assert store.get_goal(out["id"]).plan_state == "clarifying"
+    with pytest.raises(ValueError, match="already belongs"):
+        await svc.create_plan_goal(project_id="p", workspace_dir=ws, repo_url=f"https://github.com/{REPO}", parent_issue=1087)
+    store.close()
+
+
+async def test_the_sweep_advances_a_clarifying_goal_with_one_planning_session(tmp_path):
+    thread, sessions = Thread(), []
+
+    async def run(prompt):
+        sessions.append(prompt)
+        return _out(QUESTIONS)
+    svc, store, ws = _service(tmp_path, thread, run)
+    goal = await svc.create_plan_goal(project_id="p", workspace_dir=ws, repo_url=f"https://github.com/{REPO}", parent_issue=1087)
+    await svc.tick_all()
+    assert len(sessions) == 1 and [c.marker for c in thread.comments] == ["plan_round"]
+    await svc.tick_all()  # the round is out and unanswered: zero sessions
+    assert len(sessions) == 1 and store.get_goal(goal["id"]).plan_state == "clarifying"
+    store.close()
+
+
+async def test_no_planning_session_while_the_account_is_paused(tmp_path):
+    from devclaw.state_store import _now_ms
+    thread, sessions = Thread(), []
+
+    async def run(prompt):
+        sessions.append(prompt)
+        return _out(QUESTIONS)
+    svc, store, ws = _service(tmp_path, thread, run)
+    await svc.create_plan_goal(project_id="p", workspace_dir=ws, repo_url=f"https://github.com/{REPO}", parent_issue=1087)
+    store.set_global_pause(_now_ms() + 600_000, "quota: test")
+    await svc.tick_all()
+    assert sessions == []
+    store.close()
+
+
+async def test_a_cancelled_plan_goal_can_be_planned_again_under_the_next_free_id(tmp_path):
+    svc, store, ws = _service(tmp_path, Thread(), None)
+    repo = f"https://github.com/{REPO}"
+    first = await svc.create_plan_goal(project_id="p", workspace_dir=ws, repo_url=repo, parent_issue=1087)
+    await svc.cancel_goal(first["id"])
+    second = await svc.create_plan_goal(project_id="p", workspace_dir=ws, repo_url=repo, parent_issue=1087)
+    await svc.cancel_goal(second["id"])
+    third = await svc.create_plan_goal(project_id="p", workspace_dir=ws, repo_url=repo, parent_issue=1087)
+    assert [first["id"], second["id"], third["id"]] == ["plan-p-1087", "plan-p-1087-2", "plan-p-1087-3"]
+    assert store.get_goal(third["id"]).plan_state == "clarifying"
+    store.close()
+
+
+async def test_a_quota_failure_in_a_planning_session_pauses_the_account_and_ends_the_sweep(tmp_path, monkeypatch):
+    from devclaw.engine.claude import Turn
+    from devclaw.plan import runner
+    from devclaw.state_store import _now_ms
+    calls = []
+
+    async def failing_turn(req, prompt, resume=None):
+        calls.append(prompt)
+        return Turn(ok=False, error="out of extra usage - resets 6am (UTC)")
+    monkeypatch.setattr(runner, "run_turn", failing_turn)
+    thread = Thread()
+    svc, store, ws = _service(tmp_path, thread, None)
+    svc._plan_context = lambda g: PlanContext(store, runner.read_only_session(store, g.workspace_dir), thread.fetch_issue,
+                                              thread.list_comments, thread.post_comment, thread.edit_body)
+    repo = f"https://github.com/{REPO}"
+    await svc.create_plan_goal(project_id="p", workspace_dir=ws, repo_url=repo, parent_issue=1087)
+    await svc.tick_all()
+    assert len(calls) == 1 and store.global_pause()[0] > _now_ms()
+    assert thread.comments == []
+    await svc.tick_all()  # paused: no further session
+    assert len(calls) == 1
+    store.close()
+
+
+def test_the_planning_session_can_only_read(monkeypatch):
+    from devclaw.engine.claude import claude_argv
+    argv = claude_argv("p", resume=None, read_only=True)
+    assert "--dangerously-skip-permissions" not in argv
+    assert argv[argv.index("--tools") + 1] == "Read,Grep,Glob" and "--strict-mcp-config" in argv
+    assert "--dangerously-skip-permissions" in claude_argv("p", resume=None)

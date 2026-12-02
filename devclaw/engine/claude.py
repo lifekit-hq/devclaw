@@ -515,9 +515,11 @@ def session_env() -> dict[str, str]:
     return {**_credentials.session_env(os.environ), **git_identity_env()}
 
 
-def claude_argv(prompt: str, *, resume: Optional[str]) -> list[str]:
-    argv = [_config.CLAUDE_BIN, "-p", prompt, "--output-format", "stream-json", "--verbose",
-            "--dangerously-skip-permissions"]
+def claude_argv(prompt: str, *, resume: Optional[str], read_only: bool = False) -> list[str]:
+    argv = [_config.CLAUDE_BIN, "-p", prompt, "--output-format", "stream-json", "--verbose"]
+    # read-only is enforced, not asked for: the file-reading built-ins only, no shell, no MCP server
+    argv += (["--tools", "Read,Grep,Glob", "--permission-mode", "dontAsk", "--strict-mcp-config"]
+             if read_only else ["--dangerously-skip-permissions"])
     if _config.EXEC_MODEL:
         argv += ["--model", _config.EXEC_MODEL]
     if _config.plugin_dir():
@@ -566,7 +568,7 @@ async def run_turn(req: EngineRequest, prompt: str, *, resume: Optional[str]) ->
     turn = Turn(session_id=resume or "")
     try:
         proc = await asyncio.create_subprocess_exec(
-            "/bin/sh", "-c", _OOM_SHIELD + 'exec "$@"', "sh", *claude_argv(prompt, resume=resume),
+            "/bin/sh", "-c", _OOM_SHIELD + 'exec "$@"', "sh", *claude_argv(prompt, resume=resume, read_only=req.read_only),
             cwd=req.workspace_dir, env=session_env(),
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE, limit=STREAM_LINE_LIMIT, start_new_session=True,

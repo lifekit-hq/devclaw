@@ -63,6 +63,8 @@ class EngineRequest:
     #: the goal's task size S / M / L, set once at goal start (#1053,
     #: :mod:`devclaw.engine.practices`) — what the session may skip
     size: str = "M"
+    #: the session may read the repository and nothing else (the planning session)
+    read_only: bool = False
 
 
 #: Terminal verdict from one task. ``status == "ok"`` carries
