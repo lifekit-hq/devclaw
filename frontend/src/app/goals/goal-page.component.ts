@@ -25,6 +25,7 @@ import {UsageComponent} from '../shared/usage';
 import {noVerdictMessage} from './goal-closed';
 import {GoalGraphComponent} from './goal-graph.component';
 import {GoalVerbs} from './goal-verbs.service';
+import {PlanSectionComponent} from './plan-section.component';
 
 const SHORT_ID = 8;
 
@@ -70,6 +71,7 @@ export function goalPrUrl(
     JsonPipe,
     ListItemRowComponent,
     PageComponent,
+    PlanSectionComponent,
     RouterLink,
     SectionComponent,
     StatusIndicatorComponent,
@@ -145,6 +147,7 @@ export function goalPrUrl(
                 <dc-goal-graph [goalId]="g.id" />
               </dc-section>
             }
+            <dc-plan-section [goalId]="g.id" />
 
             @if (g.attention; as attention) {
               <dc-section heading="Needs you">
