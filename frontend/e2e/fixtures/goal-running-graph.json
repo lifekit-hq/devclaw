@@ -1,0 +1,84 @@
+{
+  "parent": {
+    "number": 60,
+    "title": "Speed up the search index rebuild",
+    "state": "open",
+    "url": "https://github.com/example/widgets/issues/60"
+  },
+  "nodes": [
+    {
+      "number": 61,
+      "title": "Extract the index writer",
+      "state": "closed",
+      "labels": [],
+      "pr": {
+        "url": "https://github.com/example/widgets/pull/70",
+        "state": "merged"
+      }
+    },
+    {
+      "number": 62,
+      "title": "Rebuild shards in parallel",
+      "state": "open",
+      "labels": [
+        "ready"
+      ],
+      "pr": {
+        "url": "https://github.com/example/widgets/pull/71",
+        "state": "open"
+      }
+    },
+    {
+      "number": 63,
+      "title": "Stream documents instead of loading them",
+      "state": "open",
+      "labels": [
+        "ready"
+      ],
+      "pr": null
+    },
+    {
+      "number": 64,
+      "title": "Switch the nightly job to the new rebuild",
+      "state": "open",
+      "labels": [],
+      "pr": null
+    },
+    {
+      "number": 65,
+      "title": "Drop the old rebuild path",
+      "state": "open",
+      "labels": [],
+      "pr": null
+    },
+    {
+      "number": 66,
+      "title": "Document the rebuild flags",
+      "state": "open",
+      "labels": [],
+      "pr": null
+    }
+  ],
+  "edges": [
+    {
+      "from": 61,
+      "to": 62
+    },
+    {
+      "from": 61,
+      "to": 63
+    },
+    {
+      "from": 62,
+      "to": 64
+    },
+    {
+      "from": 63,
+      "to": 64
+    },
+    {
+      "from": 64,
+      "to": 65
+    }
+  ]
+}

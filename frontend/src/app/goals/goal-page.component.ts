@@ -23,6 +23,7 @@ import {exitVariant, stateIsLive, stateVariant} from '../shared/status';
 import {ago, AgoPipe} from '../shared/time';
 import {UsageComponent} from '../shared/usage';
 import {noVerdictMessage} from './goal-closed';
+import {GoalGraphComponent} from './goal-graph.component';
 import {GoalVerbs} from './goal-verbs.service';
 
 const SHORT_ID = 8;
@@ -65,6 +66,7 @@ export function goalPrUrl(
     AttentionCardComponent,
     DecideFormComponent,
     EmptyStateComponent,
+    GoalGraphComponent,
     JsonPipe,
     ListItemRowComponent,
     PageComponent,
@@ -137,6 +139,12 @@ export function goalPrUrl(
                 >
               </p>
             </dc-section>
+
+            @if (g.parentIssue) {
+              <dc-section heading="Task graph">
+                <dc-goal-graph [goalId]="g.id" />
+              </dc-section>
+            }
 
             @if (g.attention; as attention) {
               <dc-section heading="Needs you">

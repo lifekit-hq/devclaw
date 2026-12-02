@@ -19,6 +19,31 @@ HERE = pathlib.Path(__file__).resolve().parent
 REPO = "https://github.com/example/widgets"
 HEAD = "4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4"
 
+PLAN_PARENT = 60
+
+
+def _node(number, title, state="open", labels=(), pr=None):
+    return {"number": number, "title": title, "state": state, "labels": list(labels),
+            "pr": {"url": f"{REPO}/pull/{pr[0]}", "state": pr[1]} if pr else None}
+
+
+# What GET /api/goals/<id>/graph reads from GitHub, which the seeded store cannot reach: a planned
+# graph of six sub-issues with two parallel branches (62/63) joining at 64, one node of every colour.
+GRAPH = {
+    "parent": {"number": PLAN_PARENT, "title": "Speed up the search index rebuild", "state": "open",
+               "url": f"{REPO}/issues/{PLAN_PARENT}"},
+    "nodes": [
+        _node(61, "Extract the index writer", "closed", pr=(70, "merged")),
+        _node(62, "Rebuild shards in parallel", labels=["ready"], pr=(71, "open")),
+        _node(63, "Stream documents instead of loading them", labels=["ready"]),
+        _node(64, "Switch the nightly job to the new rebuild"),
+        _node(65, "Drop the old rebuild path"),
+        _node(66, "Document the rebuild flags"),
+    ],
+    "edges": [{"from": 61, "to": 62}, {"from": 61, "to": 63}, {"from": 62, "to": 64},
+              {"from": 63, "to": 64}, {"from": 64, "to": 65}],
+}
+
 LONG_OBJECTIVE = (
     "Replace the hand-rolled retry loop in the nightly reconciliation job with the shared backoff "
     "helper, keep the per-account idempotency keys intact across restarts, and make every failed "
@@ -49,7 +74,8 @@ def _seed(store, registry) -> None:
     ):
         store.create_goal(id=gid, project_id="widgets", workspace_dir="/work/widgets",
                           repo_url=REPO, objective=objective, issues=issues,
-                          branch=f"devclaw/{gid}")
+                          branch=f"devclaw/{gid}",
+                          parent_issue=(REPO, PLAN_PARENT) if gid == "g-running" else None)
         registry.link_goal("widgets", gid)
 
     # g-blocked: a delivered increment, then a session that stopped on a question.
@@ -167,11 +193,13 @@ def main() -> None:
         r = client.get(path)
         r.raise_for_status()
         (HERE / f"{name}.json").write_text(json.dumps(r.json(), indent=2) + "\n")
+    (HERE / "goal-running-graph.json").write_text(json.dumps(GRAPH, indent=2) + "\n")
     (HERE / "userinfo.json").write_text(json.dumps(
         {"user": "owner", "email": "owner@example.com", "preferredUsername": "Example Owner"},
         indent=2) + "\n")
     # The page's feed path -> its fixture, for the specs and serve-dist.mjs.
     index = {path.split("?")[0]: name for name, path in feeds.items()}
+    index["/api/goals/g-running/graph"] = "goal-running-graph"
     index["/oauth2/userinfo"] = "userinfo"
     (HERE / "feeds.json").write_text(json.dumps(index, indent=2) + "\n")
 

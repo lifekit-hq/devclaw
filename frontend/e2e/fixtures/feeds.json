@@ -17,5 +17,6 @@
   "/tasks/t-review-0005/events.json": "task-review-events",
   "/verdicts.json": "verdicts",
   "/control.json": "control",
+  "/api/goals/g-running/graph": "goal-running-graph",
   "/oauth2/userinfo": "userinfo"
 }
