@@ -186,7 +186,7 @@ one session with the world as facts.
 `@devclaw` (the `decide` tool posts one). Everything devclaw itself writes on a
 thread carries a marker and is a fact, never an instruction.
 
-**Tools.** `create_goal`, `get_goal`, `list_goals`, `decide`, `cancel_goal`,
+**Tools.** `create_goal`, `create_plan_goal`, `get_goal`, `list_goals`, `decide`, `cancel_goal`,
 `get_status`, `get_events`; `register_project`, `list_projects`,
 `project_status`, `update_project`, `delete_project`; `get_run_schedule`,
 `set_run_schedule`, `set_operator_hold`, `set_max_concurrent`,

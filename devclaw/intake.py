@@ -1,7 +1,8 @@
 """Issue intake (#1075): open ``ready`` issues of active registered projects
 become goals, before every goal-layer sweep. Since #1084 only the sub-issues of
 an executing plan goal qualify; any other ``ready`` issue needs
-``DEVCLAW_LEGACY_INTAKE``.
+``DEVCLAW_LEGACY_INTAKE``. The same sweep plans each ``clarifying`` plan goal
+(``create_plan_goal``) with a read-only session, then advances the executing ones.
 
 Deterministic, no judgment: one GitHub search per project; an issue is picked
 only with a ``## Done when`` section, no open blocker and no goal holding it;
@@ -13,6 +14,7 @@ restarts and instances. Every pick and skip is an event under task id
 from __future__ import annotations
 
 import json
+import sqlite3
 from itertools import zip_longest
 
 from . import config as _config
@@ -20,7 +22,9 @@ from .dispatch_gate import operator_block
 from .goal import github as _gh
 from .goal.service import GoalService
 from .plan import writer as _plan_writer
+from .plan import PlanContext, plan_tick
 from .plan.advance import advance as advance_plan, is_plan_goal
+from .plan.runner import PlanPaused, read_only_session
 from .state_store import _now_ms
 
 INTAKE_TASK_ID = "intake"
@@ -138,8 +142,9 @@ class IntakeGoalService(GoalService):
     never stop the sweep."""
 
     def __init__(self, *args, intake_search=search_ready, intake_post=_gh.post_comment, plan_writer=None,
-                 intake_sub_issues=_plan_writer.list_sub_issues, **kwargs) -> None:
+                 intake_sub_issues=_plan_writer.list_sub_issues, plan_context=None, **kwargs) -> None:
         super().__init__(*args, **kwargs)
+        self._plan_context = plan_context or (lambda g: PlanContext(self._store, read_only_session(self._store, g.workspace_dir)))
         self._intake_sub_issues = intake_sub_issues
         self._plan_writer = plan_writer
         self._intake_search = intake_search
@@ -153,8 +158,53 @@ class IntakeGoalService(GoalService):
         except Exception as exc:  # noqa: BLE001
             import sys
             sys.stderr.write(f"intake: pass crashed: {exc!r}\n")
+        await self._plan_goals()
         await self._advance_plans()
         return await super().tick_all()
+
+    async def create_plan_goal(self, *, project_id: str, workspace_dir: str, repo_url: str, parent_issue: int) -> dict:
+        """A goal in ``clarifying``: the sweep plans ``parent_issue`` (rounds, then the plan in its body)."""
+        slug = _gh.owner_repo(repo_url)
+        if not slug:
+            raise ValueError("the project has no GitHub repo_url — a plan goal needs one")
+        goal_id = f"plan-{project_id}-{parent_issue}"
+        for other in self._store.list_goals(open_only=True):
+            if other.repo_url == repo_url and parent_issue in other.issues:
+                raise ValueError(f"issue #{parent_issue} already belongs to open goal {other.id!r} — cancel it first")
+        issue = await self._ctx.world.issue(repo_url, parent_issue)  # raises IssueError loudly
+        if issue.state != "open":
+            raise ValueError(f"issue #{parent_issue} is {issue.state}")
+        try:
+            goal = self._store.create_goal(
+                id=goal_id, project_id=project_id, workspace_dir=workspace_dir, repo_url=repo_url,
+                objective=issue.title[:300], issues=[parent_issue], branch=f"goal/{goal_id}",
+                plan_state="clarifying", parent_issue=(slug, parent_issue))
+        except sqlite3.IntegrityError:
+            raise FileExistsError(goal_id)
+        if self._registry is not None:
+            try:
+                self._registry.link_goal(project_id, goal_id)
+            except Exception:  # noqa: BLE001 — advisory link
+                pass
+        self.poke()
+        return self.get_goal(goal.id)
+
+    async def _plan_goals(self) -> None:
+        """One planning tick per ``clarifying`` plan goal. A session is money: none while the
+        account is paused or the operator holds the run window (a wait on the owner costs none)."""
+        until, _ = self._store.global_pause()
+        if until > _now_ms() or operator_block(self._store.operator_hold(), self._store.get_run_schedule(), _now_ms())[0]:
+            return
+        for g in self._store.list_goals(open_only=True):
+            if g.plan_state != "clarifying" or g.parent_issue_number is None:
+                continue
+            try:
+                await plan_tick(g, self._plan_context(g))
+            except PlanPaused:
+                return  # the account is paused now: no goal plans until it lifts
+            except Exception as exc:  # noqa: BLE001 — one plan never stops the sweep
+                import sys
+                sys.stderr.write(f"intake: plan {g.id} tick crashed: {exc!r}\n")
 
     async def _advance_plans(self) -> None:
         for g in self._store.list_goals(open_only=True):
