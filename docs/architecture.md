@@ -359,7 +359,7 @@ finished, when status prints only the run's own `head_sha`) that head after a
 that leaves uncommitted changes and no commit is `INTERRUPTED` too that leaves
 uncommitted changes and no commit. Fix commits the pipeline pushes are on
 the remote branch the next session resets to. One session runs one pipeline,
-so `DEVCLAW_MAX_CONCURRENT` (default 1) bounds no-mistakes load too.
+so `DEVCLAW_MAX_CONCURRENT` (default 2) bounds no-mistakes load too.
 
 ### Failure is loud
 

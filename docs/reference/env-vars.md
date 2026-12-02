@@ -33,7 +33,7 @@ vars always win over `.env`.
 |---|---|---|
 | `DEVCLAW_ENGINE` | *(unset)* | *(unset)* = `claude -p` in the goal's treehouse worktree (production; refuses to boot without its credentials); `host` = the same engine with no boot-time credential check (a dev run on a logged-in host); `stub` = deterministic, no claude, no treehouse (the suite, and trying the host without credentials: README *Try it*) |
 | `DEVCLAW_CLAUDE_BIN` | `claude` | The claude CLI each session runs |
-| `DEVCLAW_EXEC_MODEL` | `claude-sonnet-4-6` | The model each session runs; `""` = the CLI's own default |
+| `DEVCLAW_EXEC_MODEL` | `claude-sonnet-5-5` | The model each session runs; `""` = the CLI's own default |
 | `DEVCLAW_FIRST_FRAME_S` | `120` | A session that streams no first frame within this many seconds is killed and settles interrupted |
 | `DEVCLAW_SILENCE_S` | `1800` | A session silent this long after its first frame is killed and settles interrupted |
 | `DEVCLAW_VERIFY_TIMEOUT_S` | `900` | Wall-clock cap for one `.devclaw/verify` run |
@@ -53,7 +53,7 @@ vars always win over `.env`.
 
 | Var | Default | Purpose |
 |---|---|---|
-| `DEVCLAW_MAX_CONCURRENT` | `1` | Cap on concurrently-running sessions; `set_max_concurrent` overrides it live |
+| `DEVCLAW_MAX_CONCURRENT` | `2` | Cap on concurrently-running sessions; `set_max_concurrent` overrides it live |
 | `DEVCLAW_TICK_SECONDS` | `10` | The queue pump interval |
 
 ## Goal layer

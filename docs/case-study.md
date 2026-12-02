@@ -188,7 +188,7 @@ many nights was never proven, and this page does not claim it.
 - **The brakes are on the spend, not on the bill.** An unchanged world spawns
   no session (`tests/test_goal_tick.py`). `DEVCLAW_GOAL_SESSIONS_PER_DAY`
   (default 8) caps the sessions per goal per UTC day, and
-  `DEVCLAW_MAX_CONCURRENT` (default 1) caps how many run at once
+  `DEVCLAW_MAX_CONCURRENT` (default 2) caps how many run at once
   ([`reference/env-vars.md`](./reference/env-vars.md)).
 - **Measured usage.** On the 2026-09-05 scorecard a merged PR used about 29k
   tokens over 7 days and about 60k over 30 days, all drawn from the
