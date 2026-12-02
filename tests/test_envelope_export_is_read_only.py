@@ -181,11 +181,17 @@ def test_the_item_envelope_fields_are_always_present_and_null_when_unknown(db):
                       objective="o", issues=[7], branch="goal/g")
     store.create_goal(id="bare", project_id="p", workspace_dir="/w", repo_url="",
                       objective="o", issues=[], branch="goal/bare")
+    world = '{"pr": 12, "ci": "green"}'
+    store.create_goal(id="seen", project_id="p", workspace_dir="/w", repo_url="https://github.com/o/r",
+                      objective="o", issues=[8], branch="goal/seen", parent_issue=("o/r", 5))
+    store.set_goal_last_seen("seen", world)
     store.create_task(id="t", kind="implement_feature", workspace_dir="/w", goal=f"prompt {SECRET}")
-    known, bare, task = open_envelopes(str(path))
+    known, bare, seen, task = open_envelopes(str(path))
     fields = ("origin", "fingerprint", "acceptance", "thread", "profile")
-    assert all(tuple(e)[-5:] == fields for e in (known, bare, task))
+    assert all(tuple(e)[-5:] == fields for e in (known, bare, seen, task))
     assert (known["origin"], known["acceptance"]) == ("github", "https://github.com/o/r/issues/7")
     assert all(known[k] is None for k in ("fingerprint", "thread", "profile"))
     assert all(e[k] is None for e in (bare, task) for k in fields)
-    assert SECRET not in json.dumps([known, bare, task])
+    assert seen["fingerprint"] == "8aa1eaa3568b6718a9483ba9f1fb949c6d47e326ffbf581af524b08076b6e8a6"
+    assert (seen["thread"], seen["acceptance"]) == ("o/r#5", "https://github.com/o/r/issues/8")
+    assert SECRET not in json.dumps([known, bare, seen, task])
