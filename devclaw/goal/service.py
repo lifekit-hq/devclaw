@@ -103,9 +103,9 @@ class GoalService:
         a goal's world moved."""
         self.last_tick_at_ms = _now_ms()
         outcomes: dict[str, str] = {}
-        await self._pause_ping()
         if isinstance(self._ctx.notifier, OutboxNotifier):
             await self._ctx.notifier.flush()  # pings the relay refused earlier
+        await self._pause_ping()
         by_project: dict[str, list[Goal]] = {}
         for g in (x for x in self._store.list_goals(open_only=True) if x.parent_issue_number is None):  # plan goals: devclaw/plan
             by_project.setdefault(g.project_id, []).append(g)

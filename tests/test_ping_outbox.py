@@ -66,12 +66,24 @@ class PickyRelay:
 async def test_a_permanently_refused_ping_never_holds_back_the_others(tmp_path):
     store, relay = StateStore(str(tmp_path / "t.db")), PickyRelay("bad")
     box = OutboxNotifier(relay, store)
-    await box.send("bad")  # attempt 1
-    await box.send("good-1")  # attempt 2
-    await box.send("good-2")  # attempt 3
+    await box.send("bad")
+    await box.send("good-1")
+    await box.send("good-2")
     assert relay.got == ["good-1", "good-2"] and box.pending() == ["bad"]
-    for _ in range(MAX_ATTEMPTS - 4):
+    for _ in range(MAX_ATTEMPTS - 1):
         await box.flush()
-    assert box.pending() == ["bad"]  # MAX_ATTEMPTS - 1 refusals: still kept
+    assert box.pending() == ["bad"]  # MAX_ATTEMPTS - 1 refused ticks: still kept
     await box.flush()
     assert box.pending() == [] and relay.got == ["good-1", "good-2"]
+
+
+async def test_attempts_count_ticks_not_sends(tmp_path):
+    store, relay = StateStore(str(tmp_path / "t.db")), Relay()
+    box = OutboxNotifier(relay, store)
+    await box.send("⛔ g1 stopped")
+    for i in range(MAX_ATTEMPTS):  # sends within a tick never age the queued ping
+        await box.send(f"noise-{i}")
+    assert box.pending()[0] == "⛔ g1 stopped"
+    relay.up = True
+    await box.flush()
+    assert relay.got[0] == "⛔ g1 stopped"
