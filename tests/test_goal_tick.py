@@ -42,6 +42,8 @@ class FakeWorld:
         self.files = files  # what the PR changes; None = unreadable
         self.tree = tree  # the base branch's paths; None = unreadable
         self.login = login  # the account the host's gh acts as; "" = unreadable
+        self.claims: list[int] = []  # issues claimed / released on GitHub, in order
+        self.releases: list[int] = []
 
     def reader(self) -> WorldReader:
         async def pr(repo_url, branch):
@@ -62,8 +64,15 @@ class FakeWorld:
         async def login():
             return self.login
 
+        async def claim(repo_url, n):
+            self.claims.append(n)
+            return True
+
+        async def release(repo_url, n):
+            self.releases.append(n)
+
         return WorldReader(pr=pr, issue=issue, comments=comments, credentials=lambda: tuple(self.creds),
-                           files=files, tree=tree, login=login)
+                           files=files, tree=tree, login=login, claim=claim, release=release)
 
 
 class Recorder:

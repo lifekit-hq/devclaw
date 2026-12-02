@@ -17,7 +17,7 @@ from ..engine.workspace import remove_goal_checkout
 from ..state_store import Goal, StateStore, _now_ms
 from . import github as _gh, self_deploy as _self_deploy
 from .notify import HttpNotifier, Notifier, NullNotifier
-from .tick import SPAWNING, TickContext, tick_goal
+from .tick import SPAWNING, TickContext, release_claims, tick_goal
 from .world import WorldReader
 
 
@@ -142,13 +142,25 @@ class GoalService:
             issue = await self._ctx.world.issue(repo_url, n)  # raises IssueError loudly
             if _gh.READY_LABEL not in issue.labels:
                 raise ValueError(f"issue #{n} does not carry the {_gh.READY_LABEL!r} label — shape it first")
+            if _gh.CLAIM_LABEL in issue.labels:  # held by a goal here or on another host
+                raise ValueError(f"issue #{n} is claimed ({_gh.CLAIM_LABEL!r}) — remove the label if its goal is gone")
             fetched.append((issue.title, issue.body))
-        goal = self._store.create_goal(
-            id=goal_id, project_id=project_id, workspace_dir=workspace_dir, repo_url=repo_url,
-            objective=objective or "; ".join(t for t, _ in fetched if t)[:300],
-            issues=list(issues), branch=f"goal/{goal_id}", size=size_of(fetched),
-            plan_state="executing",  # a coding goal: its issue is already the plan (#1085)
-        )
+        claimed: list[int] = []
+        try:  # claim on GitHub, then insert; the store's unique key settles a race inside one database
+            for n in issues:
+                if not await self._ctx.world.claim(repo_url, n):
+                    raise RuntimeError(f"could not claim issue #{n} on GitHub")
+                claimed.append(n)
+            goal = self._store.create_goal(
+                id=goal_id, project_id=project_id, workspace_dir=workspace_dir, repo_url=repo_url,
+                objective=objective or "; ".join(t for t, _ in fetched if t)[:300],
+                issues=list(issues), branch=f"goal/{goal_id}", size=size_of(fetched),
+                plan_state="executing",  # a coding goal: its issue is already the plan (#1085)
+            )
+        except Exception as exc:
+            for n in set(claimed) - set(getattr(exc, "issues", ())):  # IssueHeld: its winner owns those
+                await self._ctx.world.release(repo_url, n)
+            raise
         if self._registry is not None:
             try:
                 self._registry.link_goal(project_id, goal_id)
@@ -171,6 +183,7 @@ class GoalService:
                 self._queue.cancel_task(t.id)
         self._store.close_goal(goal_id, "cancelled")
         await asyncio.to_thread(remove_goal_checkout, goal.workspace_dir, goal_id)
+        await release_claims(self._ctx, goal)
         return self.get_goal(goal_id)
 
     async def decide(self, goal_id: str, text: str) -> dict:

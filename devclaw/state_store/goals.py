@@ -14,6 +14,7 @@ from .rows import (
     Decision,
     Goal,
     IllegalPlanTransition,
+    IssueHeld,
     _now_ms,
     _row_to_decision,
     _row_to_goal,
@@ -39,16 +40,22 @@ class GoalsMixin:
             raise ValueError(f"unknown plan state {plan_state!r}")
         parent_repo, parent_number = parent_issue if parent_issue else (None, None)
         with self._lock:
-            self._db.execute(
-                "INSERT INTO goals (id, project_id, workspace_dir, repo_url, objective, "
-                "issues_json, branch, created_at, size, plan_state, parent_issue_repo, "
-                "parent_issue_number) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (id, project_id, workspace_dir, repo_url or "", objective or "",
-                 json.dumps([int(n) for n in issues]), branch, _now_ms(), size,
-                 plan_state, parent_repo,
-                 int(parent_number) if parent_number is not None else None),
-            )
-            self._commit()
+            with self.transaction():  # type: ignore[attr-defined]  # the goal row and its issue keys, or neither
+                self._db.execute(
+                    "INSERT INTO goals (id, project_id, workspace_dir, repo_url, objective, "
+                    "issues_json, branch, created_at, size, plan_state, parent_issue_repo, "
+                    "parent_issue_number) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (id, project_id, workspace_dir, repo_url or "", objective or "",
+                     json.dumps([int(n) for n in issues]), branch, _now_ms(), size,
+                     plan_state, parent_repo,
+                     int(parent_number) if parent_number is not None else None),
+                )
+                held = [int(n) for n in issues if self._db.execute(
+                    "SELECT 1 FROM goal_issues WHERE repo_url = ? AND issue = ?", (repo_url or "", int(n))).fetchone()]
+                if held:
+                    raise IssueHeld(repo_url, held)
+                self._db.executemany("INSERT INTO goal_issues (repo_url, issue, goal_id) VALUES (?, ?, ?)",
+                                     [(repo_url or "", int(n), id) for n in dict.fromkeys(issues)])
         goal = self.get_goal(id)
         assert goal is not None
         return goal
@@ -108,6 +115,8 @@ class GoalsMixin:
                 "WHERE id = ? AND outcome IS NULL",
                 (outcome, _now_ms(), outcome, goal_id),
             )
+            if cur.rowcount == 1:
+                self._db.execute("DELETE FROM goal_issues WHERE goal_id = ?", (goal_id,))
             self._commit()
             return cur.rowcount == 1
 

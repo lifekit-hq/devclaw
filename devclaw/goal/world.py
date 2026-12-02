@@ -94,6 +94,8 @@ class WorldReader:
     files: FilesReader = _gh.pr_files
     tree: Callable[[str, str], Awaitable[Optional[frozenset[str]]]] = _gh.pr_tree
     login: Callable[[], Awaitable[str]] = _gh.host_login
+    claim: Callable[[str, int], Awaitable[bool]] = _gh.claim_issue
+    release: Callable[[str, int], Awaitable[None]] = _gh.release_issue
 
     async def read(self, goal: Goal) -> World:
         pr = await self.pr(goal.repo_url, goal.branch)
