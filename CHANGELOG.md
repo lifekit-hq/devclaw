@@ -2,6 +2,47 @@
 
 All notable changes to devclaw. Newest first. One release candidate tagged (`v0.1.0-rc.1`); every section is dated by the day its work landed on `main`.
 
+## [2.10.0](https://github.com/lifekit-hq/devclaw/compare/v2.9.0...v2.10.0) (2026-12-02)
+
+
+### Features
+
+* **cli:** add devclaw scorecard comparing devclaw against firstmate ([#1106](https://github.com/lifekit-hq/devclaw/issues/1106)) ([042ecfd](https://github.com/lifekit-hq/devclaw/commit/042ecfd9e68c264713ae2aa0266777cef06af539))
+* **config:** default exec model claude-sonnet-5-5 and two concurrent sessions ([#1119](https://github.com/lifekit-hq/devclaw/issues/1119)) ([3764ff4](https://github.com/lifekit-hq/devclaw/commit/3764ff45f5d3bc4f89c88d46cd58b2fc0c6849b6))
+* **deploy:** add .NET SDK 10 and PostgreSQL 17 verification toolchains to the worker image ([#1081](https://github.com/lifekit-hq/devclaw/issues/1081)) ([48abfe7](https://github.com/lifekit-hq/devclaw/commit/48abfe7b3c79c31180784a4d897294813400c664))
+* **envelopes:** add item pointer fields to tasks --json envelopes ([#1126](https://github.com/lifekit-hq/devclaw/issues/1126)) ([6355dba](https://github.com/lifekit-hq/devclaw/commit/6355dbaa82eadd43bb9a2dfd586fb3ef23fcc026))
+* **frontend:** draw a planned goal's task graph on the goal page ([#1111](https://github.com/lifekit-hq/devclaw/issues/1111)) ([9c73f35](https://github.com/lifekit-hq/devclaw/commit/9c73f351ff96cac27711d467faa842a49377f83f))
+* **frontend:** show the planning round and drafted graph on the goal page ([#1113](https://github.com/lifekit-hq/devclaw/issues/1113)) ([aa4e084](https://github.com/lifekit-hq/devclaw/commit/aa4e084bdafaa551775a67c446ea8fa710f1243b))
+* **goal:** give a refused done-gate verdict bounded fix rounds ([#1100](https://github.com/lifekit-hq/devclaw/issues/1100)) ([00379e8](https://github.com/lifekit-hq/devclaw/commit/00379e8f6b0c7d5d6b5d74af5bb5fd7857e751be))
+* **goal:** scope check reads the issue's ## Scope section ([#1104](https://github.com/lifekit-hq/devclaw/issues/1104)) ([337caf3](https://github.com/lifekit-hq/devclaw/commit/337caf336c718c0ab810b1146b2010e4e3b14453))
+* **goal:** show an attention row with since for goals waiting with nothing in flight ([#1121](https://github.com/lifekit-hq/devclaw/issues/1121)) ([6ad5f07](https://github.com/lifekit-hq/devclaw/commit/6ad5f076b2b03c0307d705479ee6075b21597e28))
+* **intake:** create goals only from planner sub-issues unless DEVCLAW_LEGACY_INTAKE is set ([#1109](https://github.com/lifekit-hq/devclaw/issues/1109)) ([77610e1](https://github.com/lifekit-hq/devclaw/commit/77610e1f9d14a4e6bb681d8b58ed92a9e02dd77e))
+* **intake:** pick up ready issues of registered projects as goals ([#1076](https://github.com/lifekit-hq/devclaw/issues/1076)) ([61f8529](https://github.com/lifekit-hq/devclaw/commit/61f85298067c078386c4d5476d5d15ef28ecebe6))
+* **plan:** advance the plan graph as sub-issues close ([#1103](https://github.com/lifekit-hq/devclaw/issues/1103)) ([34fded4](https://github.com/lifekit-hq/devclaw/commit/34fded42def19939a37e759c325399019bbe778d))
+* **plan:** cap a planned graph's ready sub-issues at DEVCLAW_GRAPH_PARALLEL ([#1105](https://github.com/lifekit-hq/devclaw/issues/1105)) ([5e76f0a](https://github.com/lifekit-hq/devclaw/commit/5e76f0a3fb91277dd538e28773b369d79ef34b02))
+* **plan:** draft the sub-issue graph and serve planning routes ([#1112](https://github.com/lifekit-hq/devclaw/issues/1112)) ([6441f85](https://github.com/lifekit-hq/devclaw/commit/6441f8565d2c5276c4bae03ac2e8b8def530c0f1))
+* **plan:** file the linted plan graph as sub-issues on approval ([#1101](https://github.com/lifekit-hq/devclaw/issues/1101)) ([bd12940](https://github.com/lifekit-hq/devclaw/commit/bd129406f5145ca075d549af237da01e4c699a5a))
+* **plan:** lint a drafted sub-issue against four rules ([#1099](https://github.com/lifekit-hq/devclaw/issues/1099)) ([b8ca6b1](https://github.com/lifekit-hq/devclaw/commit/b8ca6b1a382e550f72b8bb6a0ceeeff5ffe6c9a3))
+* **plan:** planning session with question rounds on the parent issue ([#1102](https://github.com/lifekit-hq/devclaw/issues/1102)) ([dcb1b64](https://github.com/lifekit-hq/devclaw/commit/dcb1b64fb6dcc4ea2b14bee4dd5b943a2be68a63))
+* **plan:** reach planning from the running service ([#1117](https://github.com/lifekit-hq/devclaw/issues/1117)) ([4fe52f8](https://github.com/lifekit-hq/devclaw/commit/4fe52f8c494e15dfa7735bc3a8cc08cfa27a66e2))
+* **server:** add GET /api/goals/&lt;id&gt;/graph reading a goal's plan graph from GitHub ([#1107](https://github.com/lifekit-hq/devclaw/issues/1107)) ([a021aca](https://github.com/lifekit-hq/devclaw/commit/a021aca92bb68415f828a5a61de058e4eb045608))
+* **state_store:** store a goal's plan state and parent issue link ([#1097](https://github.com/lifekit-hq/devclaw/issues/1097)) ([5982ec8](https://github.com/lifekit-hq/devclaw/commit/5982ec85286ffdf5fdbfc93c55aa3903874c6651))
+
+
+### Bug Fixes
+
+* **deploy:** forward autonomous intake settings through compose ([#1079](https://github.com/lifekit-hq/devclaw/issues/1079)) ([f0be729](https://github.com/lifekit-hq/devclaw/commit/f0be729703aa52e0949cf2d70e503f080e1d341b))
+* **goal:** keep a refused owner ping and re-send it on the next tick ([#1123](https://github.com/lifekit-hq/devclaw/issues/1123)) ([0097f57](https://github.com/lifekit-hq/devclaw/commit/0097f57c8c14656a1a0db4a029031065f08c778b))
+* **goal:** one open goal per issue via unique key and claim label ([#1120](https://github.com/lifekit-hq/devclaw/issues/1120)) ([7cb655c](https://github.com/lifekit-hq/devclaw/commit/7cb655c3b5baedb2cce62d5da815c1dbaa03f072))
+* **goal:** rebuild the session brief from the live issue on every launch ([#1122](https://github.com/lifekit-hq/devclaw/issues/1122)) ([cdb144a](https://github.com/lifekit-hq/devclaw/commit/cdb144a783f22bae4eae9c54c80f117907b87f6f))
+* **scorecard:** attribute PRs by branch prefix only ([#1116](https://github.com/lifekit-hq/devclaw/issues/1116)) ([f62a99c](https://github.com/lifekit-hq/devclaw/commit/f62a99c698c80f0bae242d0bbbc8119c14bb0cbe))
+* **server:** close cross-process duplicate intake issues and derive count from comments ([#1125](https://github.com/lifekit-hq/devclaw/issues/1125)) ([54ca8fb](https://github.com/lifekit-hq/devclaw/commit/54ca8fb453539cddf72e3e99af80196fca026559))
+
+
+### Documentation
+
+* state what devclaw proved and did not, add a postmortem ([#1108](https://github.com/lifekit-hq/devclaw/issues/1108)) ([da828f0](https://github.com/lifekit-hq/devclaw/commit/da828f0b86653b7ca8441d7aa46166ae0e700284))
+
 ## [2.9.0](https://github.com/lifekit-hq/devclaw/compare/v2.8.2...v2.9.0) (2026-11-27)
 
 
