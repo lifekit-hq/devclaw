@@ -67,6 +67,6 @@ vars always win over `.env`.
 | `DEVCLAW_LEGACY_INTAKE` | off | Legacy issue intake (#1084; replaces `DEVCLAW_AUTONOMOUS_INTAKE`). Off: only the sub-issues of an executing plan goal become goals. On: each tick turns any open `ready` issues (with `## Done when`, not blocked, not held) of active projects into goals `auto-<project>-<n>` |
 | `DEVCLAW_INTAKE_PER_PROJECT` | `2` | Cap on open legacy-intake goals per project |
 | `DEVCLAW_GRAPH_PARALLEL` | `2` | Ready sub-issues of one planned graph in flight at once |
-| `DEVCLAW_GOAL_NOTIFY_URL` | — | Where owner pings go (`{"text": ...}` POST; the notify relay) |
+| `DEVCLAW_GOAL_NOTIFY_URL` | — | Where owner pings go (`{"text": ...}` POST; the notify relay). A ping the relay refuses is kept and re-sent at the start of the next tick |
 | `DEVCLAW_SELF_REPO` | — | `owner/name` of devclaw's own repo — the self-deploy target |
 | `DEVCLAW_DEPLOY_QUIESCENCE_S` | `21600` | How long a pending self-deploy waits for no session to run before it expires |
