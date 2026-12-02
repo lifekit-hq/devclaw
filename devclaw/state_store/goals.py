@@ -5,6 +5,7 @@ StateStore instance, so goal writes join task writes in one transaction."""
 
 from __future__ import annotations
 
+import functools
 import json
 from typing import TYPE_CHECKING, Optional
 
@@ -23,6 +24,26 @@ from .rows import (
 if TYPE_CHECKING:
     import sqlite3
     import threading
+
+
+#: stops that wait for the owner's word and carry no session-authored attention row (#1066)
+OWNER_STALLS = frozenset({"hard to reverse", "SCOPE_EXCEEDED"})
+#: tick outcomes that leave a goal waiting with nothing in flight → what the console and the export say
+STALLS = {"ci pending": "CI is still running on the delivered head", "unreadable": "GitHub could not be read for this goal",
+          "unleased": "no worktree could be leased for the next session"}
+
+
+def records_stall(tick):
+    """Wrap ``tick_goal``: its outcome word leaves the goal stalled, moved on, or as it was."""
+    @functools.wraps(tick)
+    async def wrapped(goal, ctx):
+        outcome = await tick(goal, ctx)
+        if outcome in STALLS:
+            ctx.store.set_goal_stall(goal.id, outcome, STALLS[outcome])
+        elif outcome not in ("running", "held", "capped", "blocked"):
+            ctx.store.clear_goal_stall(goal.id)
+        return outcome
+    return wrapped
 
 
 class GoalsMixin:
@@ -80,6 +101,33 @@ class GoalsMixin:
                 "UPDATE goals SET last_seen_json = ?, last_seen_at = ? WHERE id = ?",
                 (world_json, _now_ms(), goal_id),
             )
+            self._commit()
+
+    def set_goal_stall(self, goal_id: str, kind: str, text: str) -> None:
+        """The goal is waiting with nothing in flight (#1066). ``since`` is kept
+        while the kind stays the same, so a stall that repeats every tick still
+        reads as one long wait."""
+        with self._lock:
+            self._db.execute(
+                "UPDATE goals SET stall_text = ?, "
+                "stall_since = CASE WHEN stall_kind = ? THEN stall_since ELSE ? END, stall_kind = ? "
+                "WHERE id = ? AND outcome IS NULL",
+                (text, kind, _now_ms(), kind, goal_id),
+            )
+            self._commit()
+
+    def note_goal_block(self, goal_id: str, kind: str, text: str) -> None:
+        """A block the owner must answer with no session-authored row (#1066) is a stall; any other block clears one."""
+        if kind in OWNER_STALLS:
+            self.set_goal_stall(goal_id, kind, text[:300])
+        else:
+            self.clear_goal_stall(goal_id)
+
+    def clear_goal_stall(self, goal_id: str) -> None:
+        with self._lock:
+            self._db.execute(
+                "UPDATE goals SET stall_kind = NULL, stall_text = NULL, stall_since = NULL "
+                "WHERE id = ? AND stall_kind IS NOT NULL", (goal_id,))
             self._commit()
 
     def set_goal_plan_state(self, goal_id: str, to: str) -> Goal:

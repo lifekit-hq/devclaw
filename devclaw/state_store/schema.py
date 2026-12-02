@@ -139,7 +139,8 @@ def _migrate_goal_plan(db: sqlite3.Connection) -> None:
     else:
         db.execute("UPDATE goals SET plan_state = CASE WHEN outcome = 'achieved' "
                    "THEN 'done' ELSE 'executing' END")
-    for col, decl in (("parent_issue_repo", "TEXT"), ("parent_issue_number", "INTEGER")):
+    for col, decl in (("parent_issue_repo", "TEXT"), ("parent_issue_number", "INTEGER"),
+                      ("stall_kind", "TEXT"), ("stall_text", "TEXT"), ("stall_since", "INTEGER")):
         try:
             db.execute(f"ALTER TABLE goals ADD COLUMN {col} {decl}")
         except sqlite3.OperationalError:

@@ -96,6 +96,11 @@ def attention(goal: dict, last: Optional[Task], decisions: list[Decision],
         row = {"kind": "red CI", "question": f"CI is red on {str(last_seen.get('head') or '')[:12]}",
                "options": [], "recommended": -1, "default": "", "link": _pr_url(last, goal) or _issue_url(goal)}
         since = int(goal.get("lastSeenAt") or since)
+    stall = goal.get("stall")
+    if row is None and stall:
+        row = {"kind": stall["kind"], "question": stall["text"], "options": [], "recommended": -1,
+               "default": "", "link": _pr_url(last, goal) or _issue_url(goal)}
+        since = int(stall["since"] or since)
     if row is None:
         return None
     row["since"] = since

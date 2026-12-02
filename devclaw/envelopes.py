@@ -22,6 +22,7 @@ from typing import Optional
 
 from .goal.github import owner_repo
 from .goal.service import _state_word
+from .state_store.goals import OWNER_STALLS
 from .state_store.rows import Goal, Task, _row_to_goal, _row_to_task
 
 STORE = "devclaw"
@@ -79,11 +80,16 @@ def _goal_envelope(goal: Goal, last: Optional[Task]) -> dict:
         since = last.started_at or last.created_at
     else:
         since = last.completed_at or last.created_at
+    detail = word
+    if (stall := getattr(goal, "stall_kind", None)) and goal.open:  # #1066: a waiting goal says what it waits on, and since when
+        detail, since = stall, goal.stall_since or since
+        if stall in OWNER_STALLS:
+            state = "input-required"
     refs = _issue_refs(goal)
     return {
         "id": f"{STORE}:{goal.id}", "kind": "goal", "store": STORE,
         "ref": refs[0], "refs": refs,
-        "stage": _stage(last.kind if last else None), "state": state, "detail": word,
+        "stage": _stage(last.kind if last else None), "state": state, "detail": detail,
         "since": _iso(since),
         # the owner acts only on decisions: a BLOCKED question is the one stop that waits for them
         "owner": "owner" if state == "input-required" else "devclaw",
