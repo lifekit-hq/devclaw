@@ -29,7 +29,8 @@ class FakeForge:
             return 0, "{}"
         if "-X" in a and "PATCH" in a:
             n = int(route.rsplit("/", 1)[1])
-            next(i for i in self.issues[slug] if i["number"] == n)["body"] = fields["body"]
+            next(i for i in self.issues[slug] if i["number"] == n).update(
+                {k: v for k, v in fields.items() if k in ("body", "state")})
             return 0, "{}"
         if "-X" in a and "POST" in a:
             n = len(self.issues.setdefault(slug, [])) + 1
@@ -98,6 +99,27 @@ async def test_a_concurrent_double_call_files_one_issue_counted_twice(forge):
     a, b = await asyncio.gather(_file(fp="x"), _file(fp="x"))
     assert len(forge.issues["o/r"]) == 1
     assert sorted(r["count"] for r in (a, b)) == [1, 2]
+
+
+async def test_a_double_filing_across_two_processes_leaves_one_open_issue_with_count_two(forge):
+    # Two instances share only the forge: separate lock tables, so both pass the
+    # "no open issue" check before either creates.
+    async def other_process():
+        return await intake.file_intake_in("o/r", "build timed out after 90s", "from the other instance", "x")
+
+    intake._locks.clear()
+    a = asyncio.ensure_future(_file(fp="x"))
+    await asyncio.sleep(0)
+    saved = dict(intake._locks)
+    intake._locks.clear()  # the second process has its own lock table
+    b = asyncio.ensure_future(other_process())
+    a, b = await asyncio.gather(a, b)
+    assert saved  # the first call did take its (separate) lock
+    issues = forge.issues["o/r"]
+    assert [i["state"] for i in issues] == ["open", "closed"]
+    assert "count=2" in issues[0]["body"] and "**Occurrences:** 2" in issues[0]["body"]
+    assert sorted(r["count"] for r in (a, b)) == [1, 2] and {r["number"] for r in (a, b)} == {1}
+    assert any(n == 2 and "Duplicate of #1" in t for _, n, t in forge.comments)
 
 
 # --- the envelope and the receipt (tinyspec file-intake-envelope) -------------

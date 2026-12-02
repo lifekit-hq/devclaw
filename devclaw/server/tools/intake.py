@@ -108,7 +108,7 @@ async def file_intake_in(slug: str, title: str, body: str, fingerprint: str = ""
         if open_issue is not None:
             return await _count_onto(slug, fp, open_issue, body, thread)
         closed = next((i for i in issues if str(i.get("state")) == "closed"), None)
-        return await _create(slug, fp, label, title, body, closed, envelope)
+        return await _create(slug, fp, label, title, body, closed, envelope, thread)
 
 
 async def _count_onto(slug: str, fp: str, issue: dict, body: str, thread: str = "") -> dict:
@@ -133,7 +133,7 @@ async def _count_onto(slug: str, fp: str, issue: dict, body: str, thread: str = 
 
 
 async def _create(slug: str, fp: str, label: str, title: str, body: str, closed: Optional[dict],
-                  envelope: str = "") -> dict:
+                  envelope: str = "", thread: str = "") -> dict:
     rc, out = await gh("api", "-X", "POST", f"repos/{slug}/labels", "-f", f"name={label}",
                        "-f", "color=ededed", "-f", "description=devclaw intake fingerprint")
     if rc != 0 and "already_exists" not in out:
@@ -146,8 +146,27 @@ async def _create(slug: str, fp: str, label: str, title: str, body: str, closed:
     data = _json(rc, out, "creating the issue")
     if not isinstance(data, dict) or "number" not in data:
         raise ToolError("file_intake: unexpected response creating the issue")
-    return {"url": str(data.get("html_url") or ""), "number": int(data["number"]), "count": 1,
+    mine = int(data["number"])
+    # The lock only orders callers inside this process. Across processes (two
+    # instances, a restart mid-call) the forge is the arbiter: the lowest open
+    # number for the fingerprint survives, a later duplicate closes itself.
+    survivor = min((i for i in await _issues_with_label(slug, label) if str(i.get("state")) == "open"),
+                   key=lambda i: int(i["number"]), default=None)
+    if survivor is not None and int(survivor["number"]) < mine:
+        return await _yield_to(slug, fp, mine, survivor, body, thread)
+    return {"url": str(data.get("html_url") or ""), "number": mine, "count": 1,
             "created": True, "fingerprint": fp}
+
+
+async def _yield_to(slug: str, fp: str, mine: int, survivor: dict, body: str, thread: str) -> dict:
+    """Close the duplicate this call opened and count its occurrence onto the survivor."""
+    older = int(survivor["number"])
+    if not await post_comment(f"https://github.com/{slug}", mine, f"Duplicate of #{older} (same fingerprint `{fp}`)."):
+        raise ToolError(f"file_intake: opened duplicate {slug}#{mine} but could not mark it")
+    rc, out = await gh("api", "-X", "PATCH", f"repos/{slug}/issues/{mine}", "-f", "state=closed",
+                       "-f", "state_reason=not_planned")
+    _json(rc, out, "closing the duplicate issue")
+    return await _count_onto(slug, fp, survivor, body, thread)
 
 
 @mcp.tool
