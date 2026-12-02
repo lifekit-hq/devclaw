@@ -36,9 +36,10 @@ def _card(prs, issue=None):
 def test_scorecard_splits_executors_and_lists_unknown():
     prs = [
         _pr(1, "goal/a", 4, title="one", issue=9), _pr(2, "goal/b", 8, comments=[_c("dsdevq", "fix this")]),
-        _pr(3, "x", 2, body="<!-- devclaw:goal id=1 -->"),
+        _pr(3, "goal/d", 2, body="<!-- devclaw:goal id=1 -->"),
         _pr(4, "fm/dc-1", 10, comments=[_c("dsdevq", "no"), _c("dsdevq", "again")]),
-        _pr(5, "feature/z", 3),
+        _pr(5, "feature/z", 3, body="<!-- devclaw:goal id=2 -->"),  # a marker never attributes a PR
+        _pr(8, "fm/dc-3", 5, body="<!-- devclaw:goal id=3 -->"),  # nor does it beat the fm/ prefix
         _pr(6, "fm/dc-2", 30, title='Revert "one"'),  # reverts #1 inside 14 days
         _pr(7, "goal/c", 6, comments=[_c("github-actions", "x"), _c("review-bot[bot]", "y"), _c("devclaw", "<!-- devclaw:note -->")]),
     ]
@@ -50,7 +51,7 @@ def test_scorecard_splits_executors_and_lists_unknown():
     card = compute(fetch_prs("o/r", "2026-11-01", gh=gh))
     d, f = card.rows["devclaw"], card.rows["firstmate"]
     assert (d.prs, d.unattended, d.interventions) == (4, 2, 2)  # #1's issue comment counts; bots/markers do not
-    assert (f.prs, f.unattended, f.interventions) == (2, 1, 2)
+    assert (f.prs, f.unattended, f.interventions) == (3, 2, 2)
     assert d.median_hours == 7.0  # [14 (issue-linked), 8, 2, 6]
     assert (d.reverts, f.reverts) == (1, 0)
     assert [p.number for p in card.unknown] == [5]
