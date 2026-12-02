@@ -15,6 +15,7 @@ reached.
 
 from __future__ import annotations
 
+import hashlib
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,7 +29,8 @@ from .state_store.rows import Goal, Task, _row_to_goal, _row_to_task
 STORE = "devclaw"
 CLASS = "dev"
 #: the only keys an envelope carries — a new key is a reviewed change
-ENVELOPE_KEYS = ("id", "kind", "store", "ref", "refs", "stage", "state", "detail", "since", "owner", "class")
+ENVELOPE_KEYS = ("id", "kind", "store", "ref", "refs", "stage", "state", "detail", "since", "owner", "class",
+                 "origin", "fingerprint", "acceptance", "thread", "profile")
 
 #: the A2A task states the fleet reads (decision 0016); ``state`` is always one of them
 A2A_STATES = ("submitted", "working", "input-required", "auth-required",
@@ -71,6 +73,29 @@ def _issue_refs(goal: Goal) -> list[str]:
     return [f"{slug}#{n}" for n in goal.issues] or [goal.id]
 
 
+def _issue_url(goal: Goal) -> Optional[str]:
+    slug = owner_repo(goal.repo_url)
+    return f"https://github.com/{slug}/issues/{goal.issues[0]}" if slug and goal.issues else None
+
+
+def _goal_item(goal: Goal) -> dict:
+    """The 0016/0019 pointer fields of a goal; each is None when unknown. ``acceptance``
+    names the issue whose ``## Done when`` is the contract, ``fingerprint`` is a digest
+    of the last world a session was given — never the text of either."""
+    seen = getattr(goal, "last_seen_json", None)
+    parent_repo, parent_n = getattr(goal, "parent_issue_repo", None), getattr(goal, "parent_issue_number", None)
+    parent = (f"{parent_repo}#{parent_n}"
+              if parent_repo and parent_n else None)
+    return {
+        "origin": "github" if goal.issues else None,
+        "fingerprint": hashlib.sha256(seen.encode()).hexdigest() if seen else None,
+        "acceptance": _issue_url(goal), "thread": parent, "profile": None,
+    }
+
+
+_TASK_ITEM = {"origin": None, "fingerprint": None, "acceptance": None, "thread": None, "profile": None}
+
+
 def _goal_envelope(goal: Goal, last: Optional[Task]) -> dict:
     word = _state_word(goal, last)
     state = _a2a(GOAL_STATES, word)
@@ -94,6 +119,7 @@ def _goal_envelope(goal: Goal, last: Optional[Task]) -> dict:
         # the owner acts only on decisions: a BLOCKED question is the one stop that waits for them
         "owner": "owner" if state == "input-required" else "devclaw",
         "class": CLASS,
+        **_goal_item(goal),
     }
 
 
@@ -104,6 +130,7 @@ def _task_envelope(task: Task) -> dict:
         "stage": _stage(task.kind), "state": _a2a(TASK_STATES, task.status), "detail": task.status,
         "since": _iso(task.started_at or task.created_at),
         "owner": "devclaw", "class": CLASS,
+        **_TASK_ITEM,
     }
 
 

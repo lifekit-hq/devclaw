@@ -173,3 +173,19 @@ def test_every_devclaw_state_maps_to_an_a2a_state_and_the_owner_only_on_input_re
         _a2a(GOAL_STATES, "some new word")
     with pytest.raises(ValueError):
         _a2a(TASK_STATES, "some new status")
+
+
+def test_the_item_envelope_fields_are_always_present_and_null_when_unknown(db):
+    store, path = db
+    store.create_goal(id="g", project_id="p", workspace_dir="/w", repo_url="https://github.com/o/r",
+                      objective="o", issues=[7], branch="goal/g")
+    store.create_goal(id="bare", project_id="p", workspace_dir="/w", repo_url="",
+                      objective="o", issues=[], branch="goal/bare")
+    store.create_task(id="t", kind="implement_feature", workspace_dir="/w", goal=f"prompt {SECRET}")
+    known, bare, task = open_envelopes(str(path))
+    fields = ("origin", "fingerprint", "acceptance", "thread", "profile")
+    assert all(tuple(e)[-5:] == fields for e in (known, bare, task))
+    assert (known["origin"], known["acceptance"]) == ("github", "https://github.com/o/r/issues/7")
+    assert all(known[k] is None for k in ("fingerprint", "thread", "profile"))
+    assert all(e[k] is None for e in (bare, task) for k in fields)
+    assert SECRET not in json.dumps([known, bare, task])
