@@ -51,7 +51,7 @@ services:
           # verify run and the session's one no-mistakes pipeline run — lives
           # inside this one limit, DEVCLAW_MAX_CONCURRENT
           # at a time. Each extra concurrent session needs about 2g more here.
-          memory: ${DEVCLAW_MCP_MEMORY:-3g}
+          memory: ${DEVCLAW_MCP_MEMORY:-5g}
     # The two credentials the instance cannot run without — the subscription
     # OAuth setup-token (session cognition) and the read:packages registry
     # token (a session's `npm ci`) — have ONE durable home: the on-box
