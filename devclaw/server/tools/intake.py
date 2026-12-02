@@ -2,7 +2,7 @@
 
 Narrow on purpose: this files, or counts onto, a GitHub issue in a registered
 project's repository. It starts no goal and changes no code. GitHub is the
-state — the key is a label on the issue, the count lives in its body.
+state — the key is a label on the issue, the count is derived from its occurrence comments.
 
 The envelope fields and the receipt are the build-standards entry "Envelope and
 receipt at every door" (vault ``memory/system/build-standards.md``, 2026-11-16,
@@ -29,6 +29,8 @@ _PLAIN_FP_RE = re.compile(r"[a-z0-9._-]{1,40}")
 _NUM_RE = re.compile(r"\b[0-9a-f]{7,}\b|\d+")
 _COUNT_MARK_RE = re.compile(r"<!--\s*devclaw:intake fp=(\S+) count=(\d+)\s*-->")
 _OCC_LINE_RE = re.compile(r"^\*\*Occurrences:\*\* \d+$", re.MULTILINE)
+_OCCURRENCE_MARK = "<!-- devclaw:occurrence -->"
+_OCC_COMMENT_RE = re.compile(r"\A(?:<!-- devclaw:occurrence -->|Occurrence \d+ of this failure\.)")
 _locks: dict[tuple[str, str], asyncio.Lock] = {}
 
 
@@ -104,18 +106,31 @@ async def file_intake_in(slug: str, title: str, body: str, fingerprint: str = ""
     lock = _locks.setdefault((slug, fp), asyncio.Lock())
     async with lock:
         issues = await _issues_with_label(slug, label)
-        open_issue = next((i for i in issues if str(i.get("state")) == "open"), None)
+        open_issue = min((i for i in issues if str(i.get("state")) == "open"),
+                         key=lambda i: int(i["number"]), default=None)
         if open_issue is not None:
             return await _count_onto(slug, fp, open_issue, body, thread)
-        closed = next((i for i in issues if str(i.get("state")) == "closed"), None)
+        shut = [i for i in issues if str(i.get("state")) == "closed"]
+        closed = next((i for i in shut if i.get("state_reason") != "not_planned"), None) or (shut[0] if shut else None)
         return await _create(slug, fp, label, title, body, closed, envelope, thread)
 
 
-async def _count_onto(slug: str, fp: str, issue: dict, body: str, thread: str = "") -> dict:
-    number = int(issue["number"])
-    old = str(issue.get("body") or "")
+async def _occurrences(slug: str, number: int) -> int:
+    """The count, derived from the append-only occurrence comments: the filing that
+    opened the issue plus one per occurrence comment."""
+    seen, page = 0, 1
+    while True:
+        rc, out = await gh("api", f"repos/{slug}/issues/{number}/comments?per_page=100&page={page}")
+        data = _json(rc, out, "listing occurrence comments")
+        rows = [c for c in (data if isinstance(data, list) else []) if isinstance(c, dict)]
+        seen += sum(1 for c in rows if _OCC_COMMENT_RE.match(str(c.get("body") or "")))
+        if len(rows) < 100:
+            return 1 + seen
+        page += 1
+
+
+async def _show_count(slug: str, fp: str, number: int, old: str, count: int) -> None:
     m = _COUNT_MARK_RE.search(old)
-    count = (int(m.group(2)) if m else 1) + 1
     if m:
         new = _COUNT_MARK_RE.sub(f"<!-- devclaw:intake fp={fp} count={count} -->", old, count=1)
         new = _OCC_LINE_RE.sub(f"**Occurrences:** {count}", new, count=1)
@@ -123,13 +138,28 @@ async def _count_onto(slug: str, fp: str, issue: dict, body: str, thread: str = 
         new = _header(fp, count) + old
     rc, out = await gh("api", "-X", "PATCH", f"repos/{slug}/issues/{number}", "-f", f"body={new}")
     _json(rc, out, "updating the issue count")
-    url = str(issue.get("html_url") or "")
-    note = f"Occurrence {count} of this failure.\n\n{(body or '').strip()}".strip()
+
+
+async def _count_onto(slug: str, fp: str, issue: dict, body: str, thread: str = "") -> dict:
+    """Add this occurrence as a comment, then show the count the comments derive.
+
+    The body count is a display, never read back and incremented, so racing
+    filers cannot lose an occurrence; each re-derives after its write."""
+    number = int(issue["number"])
+    note = f"{_OCCURRENCE_MARK}\nAnother occurrence of this failure.\n\n{(body or '').strip()}".strip()
     if (thread or "").strip():
         note += f"\n\nthread: {' '.join(thread.split())}"
     if not await post_comment(f"https://github.com/{slug}", number, note):
-        raise ToolError(f"file_intake: counted {slug}#{number} but could not post the occurrence comment")
-    return {"url": url, "number": number, "count": count, "created": False, "fingerprint": fp}
+        raise ToolError(f"file_intake: could not post the occurrence comment on {slug}#{number}")
+    old = str(issue.get("body") or "")
+    count = await _occurrences(slug, number)
+    await _show_count(slug, fp, number, old, count)
+    settled = await _occurrences(slug, number)
+    if settled != count:
+        count = settled
+        await _show_count(slug, fp, number, old, count)
+    return {"url": str(issue.get("html_url") or ""), "number": number, "count": count,
+            "created": False, "fingerprint": fp}
 
 
 async def _create(slug: str, fp: str, label: str, title: str, body: str, closed: Optional[dict],
