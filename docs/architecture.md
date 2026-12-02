@@ -160,7 +160,7 @@ posted again once for it, with no session spawned. The class is never stored
 | Domain | Where |
 |---|---|
 | Safety | one treehouse worktree per goal (`engine/workspace.py`, leased at the first spawn, returned on close) — **not a filesystem sandbox**; the credential strip at every spawn site (`credentials.session_env`), `credentials.py` as the one registry |
-| Money | the pause classifier (`loom/limits.py`) + `set_global_pause`; `DEVCLAW_GOAL_SESSIONS_PER_DAY`; `DEVCLAW_MAX_CONCURRENT`; the workspace breaker (`queue/admission.py`) |
+| Money | the pause classifier (`loom/limits.py`) + `set_global_pause`; `DEVCLAW_GOAL_SESSIONS_PER_DAY`; `DEVCLAW_MAX_CONCURRENT`; the workspace breaker (`queue/admission.py`); planning sessions run inline in the sweep and are exempt from the last two — they are bounded by owner replies, at most 3 rounds per plan |
 | State | `state_store/`: only the TaskQueue mutates task rows; the goal layer writes goals, decisions and `last_seen`; one `transaction()` |
 | Verdict | the project's CI on the delivered head (`goal/github.py`), the session's verify run, the passed no-mistakes run the engine requires before a hand-off counts (`engine/claude.py`), the done-gate validator |
 | Protocol | the engine request (`engine/__init__.py`), the four exit lines, the review JSON, the MCP tools |

@@ -7,6 +7,7 @@ no shell, no edit, no MCP server — so the plan cannot touch the repository.
 
 from __future__ import annotations
 
+import sys
 from datetime import datetime, timezone
 
 from devclaw.engine import EngineRequest
@@ -31,5 +32,6 @@ def read_only_session(store: StateStore, workspace_dir: str) -> RunSession:
             backoff = pause_seconds(cls.retry_after_s, stated=cls.stated, kind=cls.kind)
             store.set_global_pause(_now_ms() + backoff * 1000, f"{cls.kind.value}: {turn.error[:160]}")
             raise PlanPaused(turn.error)
+        sys.stderr.write(f"plan: session failed ({cls.kind.value}): {turn.error[:300]}\n")
         return ""  # an unreadable answer: plan_tick records the thread and waits for it to move
     return run

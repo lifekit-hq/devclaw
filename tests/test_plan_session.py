@@ -303,6 +303,43 @@ async def test_no_planning_session_while_the_account_is_paused(tmp_path):
     store.close()
 
 
+async def test_a_cancelled_plan_goal_can_be_planned_again_under_the_next_free_id(tmp_path):
+    svc, store, ws = _service(tmp_path, Thread(), None)
+    repo = f"https://github.com/{REPO}"
+    first = await svc.create_plan_goal(project_id="p", workspace_dir=ws, repo_url=repo, parent_issue=1087)
+    await svc.cancel_goal(first["id"])
+    second = await svc.create_plan_goal(project_id="p", workspace_dir=ws, repo_url=repo, parent_issue=1087)
+    await svc.cancel_goal(second["id"])
+    third = await svc.create_plan_goal(project_id="p", workspace_dir=ws, repo_url=repo, parent_issue=1087)
+    assert [first["id"], second["id"], third["id"]] == ["plan-p-1087", "plan-p-1087-2", "plan-p-1087-3"]
+    assert store.get_goal(third["id"]).plan_state == "clarifying"
+    store.close()
+
+
+async def test_a_quota_failure_in_a_planning_session_pauses_the_account_and_ends_the_sweep(tmp_path, monkeypatch):
+    from devclaw.engine.claude import Turn
+    from devclaw.plan import runner
+    from devclaw.state_store import _now_ms
+    calls = []
+
+    async def failing_turn(req, prompt, resume=None):
+        calls.append(prompt)
+        return Turn(ok=False, error="out of extra usage - resets 6am (UTC)")
+    monkeypatch.setattr(runner, "run_turn", failing_turn)
+    thread = Thread()
+    svc, store, ws = _service(tmp_path, thread, None)
+    svc._plan_context = lambda g: PlanContext(store, runner.read_only_session(store, g.workspace_dir), thread.fetch_issue,
+                                              thread.list_comments, thread.post_comment, thread.edit_body)
+    repo = f"https://github.com/{REPO}"
+    await svc.create_plan_goal(project_id="p", workspace_dir=ws, repo_url=repo, parent_issue=1087)
+    await svc.tick_all()
+    assert len(calls) == 1 and store.global_pause()[0] > _now_ms()
+    assert thread.comments == []
+    await svc.tick_all()  # paused: no further session
+    assert len(calls) == 1
+    store.close()
+
+
 def test_the_planning_session_can_only_read(monkeypatch):
     from devclaw.engine.claude import claude_argv
     argv = claude_argv("p", resume=None, read_only=True)

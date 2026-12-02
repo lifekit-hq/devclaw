@@ -174,6 +174,10 @@ class IntakeGoalService(GoalService):
         issue = await self._ctx.world.issue(repo_url, parent_issue)  # raises IssueError loudly
         if issue.state != "open":
             raise ValueError(f"issue #{parent_issue} is {issue.state}")
+        base, n = goal_id, 1
+        while self._store.get_goal(goal_id) is not None:  # a closed goal keeps its id: re-plan under the next free one
+            n += 1
+            goal_id = f"{base}-{n}"
         try:
             goal = self._store.create_goal(
                 id=goal_id, project_id=project_id, workspace_dir=workspace_dir, repo_url=repo_url,
@@ -199,7 +203,10 @@ class IntakeGoalService(GoalService):
             if g.plan_state != "clarifying" or g.parent_issue_number is None:
                 continue
             try:
-                await plan_tick(g, self._plan_context(g))
+                outcome = await plan_tick(g, self._plan_context(g))
+                if outcome not in ("asked", "waiting", "idle", "planned"):
+                    import sys
+                    sys.stderr.write(f"intake: plan {g.id} tick: {outcome}\n")
             except PlanPaused:
                 return  # the account is paused now: no goal plans until it lifts
             except Exception as exc:  # noqa: BLE001 — one plan never stops the sweep
