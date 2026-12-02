@@ -51,9 +51,10 @@ adds the assertion that keeps it true.
   build time, and fails LOUD. A wrong major found inside a session's verify is
   a confusing compile or `initdb` error a layer away from its cause.
 - Not changed: the Docker socket (absent), the container's privileges, caps,
-  seccomp profile and mounts, and the `3g` memory limit — all owner decisions,
+  seccomp profile and mounts, and the memory limit — all owner decisions,
   pinned by `tests/test_worker_image_runs_a_browser.py` and
-  `test_the_container_memory_limit_is_unmoved`.
+  `test_the_container_memory_limit_is_sized_for_two_sessions` (raised from
+  `3g` to `5g` by #1118 for the two-session default, not for the toolchains).
 - The limit is *checked*, not moved: a Release `dotnet build` of basket's
   solution peaked at 700 MiB of summed RSS measured inside the deployed
   container (789 MiB with MSBuild parallelism and the shared compiler on),
@@ -68,6 +69,6 @@ adds the assertion that keeps it true.
   one off in either direction, a missing `dotnet`, and a client-only PostgreSQL
   with any one of the three server binaries absent (same file, stub binaries).
 - No Docker CLI or socket reaches the image; the compose memory limit is
-  unmoved (same file).
+  sized for two sessions (same file).
 - A runbook names both additions, one line each (same file).
 - `pytest`, `ruff`, `mypy`, `lint-imports` green.

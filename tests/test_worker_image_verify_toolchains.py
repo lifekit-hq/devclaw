@@ -135,11 +135,11 @@ def test_no_docker_cli_reaches_the_image():
         assert token not in df, f"deploy/Dockerfile reaches for Docker: {token}"
 
 
-def test_the_container_memory_limit_is_unmoved():
-    """#1080 forbids moving it: the toolchains' cost is measured, not paid for
-    by a quiet bump that every concurrent session then has to share."""
+def test_the_container_memory_limit_is_sized_for_two_sessions():
+    """#1080 forbade a quiet bump for the toolchains; the move to 5g is the
+    two-session default (#1118), about 2g more per extra concurrent session."""
     svc = yaml.safe_load(COMPOSE.read_text())["services"]["devclaw-mcp"]
-    assert svc["deploy"]["resources"]["limits"]["memory"] == "${DEVCLAW_MCP_MEMORY:-3g}"
+    assert svc["deploy"]["resources"]["limits"]["memory"] == "${DEVCLAW_MCP_MEMORY:-5g}"
 
 
 # --------------------------------------------------------------------------

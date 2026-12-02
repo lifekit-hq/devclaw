@@ -80,7 +80,7 @@ def transport() -> str:
 
 # ---- task queue -----------------------------------------------------------
 
-GLOBAL_MAX_CONCURRENT = int(os.environ.get("DEVCLAW_MAX_CONCURRENT", "1"))
+GLOBAL_MAX_CONCURRENT = int(os.environ.get("DEVCLAW_MAX_CONCURRENT", "2"))
 TICK_SECONDS = float(os.environ.get("DEVCLAW_TICK_SECONDS", "10"))
 
 
@@ -136,7 +136,7 @@ def mention() -> str:
 
 CLAUDE_BIN = os.environ.get("DEVCLAW_CLAUDE_BIN", "claude")
 #: the model the session runs; "" → the agent's own default.
-EXEC_MODEL = os.environ.get("DEVCLAW_EXEC_MODEL", "claude-sonnet-4-6") or None
+EXEC_MODEL = os.environ.get("DEVCLAW_EXEC_MODEL", "claude-sonnet-5-5") or None
 #: the silence watchdog (no duration cap): a session that emits no first frame
 #: within FIRST_FRAME_S, or no frame for SILENCE_S after that, is killed and
 #: settled INTERRUPTED — its successor starts a fresh session.

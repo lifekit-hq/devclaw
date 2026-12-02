@@ -48,7 +48,7 @@ is already set) and stop the cluster on exit.
   **11 packages, ~93 MiB unpacked** (~22 MiB of `.deb` downloads); amd64
   ~89 MiB. `locales` + `libc-l10n` are 20 MiB of that — `initdb` depends on
   them. The .NET SDK before it is ~655 MiB unpacked.
-- The container limit (`DEVCLAW_MCP_MEMORY`, default `3g`) is **unchanged**: a
+- The container limit (`DEVCLAW_MCP_MEMORY`, default `5g`, sized for two concurrent sessions) is sufficient: a
   Release `dotnet build` of basket's solution (2 projects, 228 C# files, EF
   Core + ASP.NET Core + Hangfire) peaked at **700 MiB** of summed RSS measured
   inside the deployed container, 789 MiB with MSBuild parallelism and the
