@@ -35,12 +35,7 @@ class FakeGitHub:
     def reader(self):
         async def issue(repo_url, n):
             return gh.Issue(n, f"t{n}", self.issues[n]["body"], "open", ("ready",))
-        async def claim(repo_url, n):
-            return True
-
-        async def release(repo_url, n):
-            pass
-        return WorldReader(issue=issue, credentials=lambda: (), claim=claim, release=release)
+        return WorldReader(issue=issue, credentials=lambda: ())
 
 
 @pytest.fixture

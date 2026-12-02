@@ -12,7 +12,7 @@ import sys
 from dataclasses import dataclass
 from typing import Awaitable, Callable, Optional
 
-from .. import config as _config
+from .. import claim as _claim, config as _config
 from ..engine.workspace import lease_goal_checkout, remove_goal_checkout
 from ..plan.lint import scope_section
 from ..state_store import EXIT_BLOCKED, EXIT_DELIVERED, EXIT_DONE, EXIT_INTERRUPTED, EXIT_NOTHING, EXIT_REVIEW, Goal, StateStore, Task
@@ -82,15 +82,10 @@ async def _spawn(ctx: TickContext, goal: Goal, world: World, kind: str, brief: s
     return outcome
 
 
-async def release_claims(ctx: TickContext, goal: Goal) -> None:
-    for n in goal.issues if goal.parent_issue_number is None else ():  # a plan goal claims nothing
-        await ctx.world.release(goal.repo_url, n)
-
-
 async def _close(ctx: TickContext, goal: Goal, outcome: str, note: str) -> str:
     if ctx.store.close_goal(goal.id, outcome):
         await asyncio.to_thread(remove_goal_checkout, goal.workspace_dir, goal.id)
-        await release_claims(ctx, goal)
+        await _claim.release_claims(goal)
         ctx.log(goal.id, f"closed ({outcome}): {note}")
         await _ping(ctx, f"{'✅' if outcome == 'achieved' else '⏹'} {goal.id} {outcome} — {note}")
     return "closed"

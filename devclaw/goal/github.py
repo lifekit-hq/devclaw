@@ -268,19 +268,6 @@ async def fetch_issue(repo_url: str, number: int) -> Issue:
                  labels=tuple(str(lb.get("name")) for lb in data.get("labels") or [] if isinstance(lb, dict)))
 
 
-#: the claim: on the issue before its goal row exists, off it when the goal closes (#1065)
-CLAIM_LABEL = "devclaw:claimed"
-
-
-async def claim_issue(repo_url: str, number: int) -> bool:  # GitHub creates the label on first use
-    rc, _ = await gh("api", f"repos/{owner_repo(repo_url)}/issues/{number}/labels", "-f", f"labels[]={CLAIM_LABEL}")
-    return rc == 0
-
-
-async def release_issue(repo_url: str, number: int) -> None:  # a failure leaves a label the owner removes
-    await gh("api", "-X", "DELETE", f"repos/{owner_repo(repo_url)}/issues/{number}/labels/{quote(CLAIM_LABEL, safe='')}")
-
-
 CONTRACT_HEADINGS = ("Done when", "Acceptance")
 
 

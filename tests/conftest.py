@@ -189,3 +189,26 @@ def _block_real_docker(monkeypatch):
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", guarded_exec)
     monkeypatch.setattr(_workspace_mod, "_treehouse_sync", guarded_treehouse)
+
+
+@pytest.fixture(autouse=True)
+def claim_calls(monkeypatch):
+    """The claim label's GitHub writes (#1065) are stubbed suite-wide; the list records
+    ``("claim" | "release", issue)`` in order. A test that needs a refusal flips ``.refuse``."""
+    from devclaw import claim
+
+    class Calls(list):
+        refuse = False
+
+    calls = Calls()
+
+    async def claim_issue(repo_url, number):
+        calls.append(("claim", number))
+        return not calls.refuse
+
+    async def release_issue(repo_url, number):
+        calls.append(("release", number))
+
+    monkeypatch.setattr(claim, "claim_issue", claim_issue)
+    monkeypatch.setattr(claim, "release_issue", release_issue)
+    return calls

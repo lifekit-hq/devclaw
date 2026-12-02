@@ -61,7 +61,7 @@ advances once it executes, and which never spawns a coding session:
    green. Each issue's labels are read live: one without `ready` gets a single
    `<!-- devclaw:notice -->` comment and the goal keeps running; `create_goal`
    refuses such an issue outright. It also refuses an issue already carrying
-   `devclaw:claimed`, sets that label before it inserts the goal, and the
+   `devclaw:claimed`, sets that label before it inserts the goal (`devclaw/claim.py`, outside the goal layer), and the
    `goal_issues` primary key (repo, issue) lets one open goal hold an issue; a
    close or cancel clears the label.
 3. PR merged → close the goal `achieved`.
