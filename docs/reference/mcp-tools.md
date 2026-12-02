@@ -8,7 +8,7 @@ behaviour live in each tool's docstring — a client reads them from `tools/list
 | Tool | Purpose |
 |---|---|
 | `create_goal` | Register a coding goal on `ready` issues; a session delivers one cumulative PR on `goal/<id>`. |
-| `create_plan_goal` | Start planning on an open parent issue: a goal in the `clarifying` plan state, id `plan-<project>-<issue>`. Each sweep a **read-only** planning session (`Read`, `Grep`, `Glob` only — `devclaw/plan/runner.py`) asks numbered questions on the issue, reads the owner's reply, then writes the plan and a sub-issue graph; the owner approves it on the console and devclaw builds the sub-issues. |
+| `create_plan_goal` | Start planning on an open parent issue: a goal in the `clarifying` plan state, id `plan-<project>-<issue>` (`-2`, `-3`… when a closed goal already holds it). Each sweep a **read-only** planning session (`Read`, `Grep`, `Glob` only — `devclaw/plan/runner.py`) asks numbered questions on the issue, reads the owner's reply, then writes the plan and a sub-issue graph; the owner approves it on the console and devclaw builds the sub-issues. |
 | `get_goal` / `list_goals` | One goal, or every goal, with derived state, sessions and decisions. |
 | `decide` | The owner's verb: an instruction on the goal's thread, recorded as a decision. |
 | `cancel_goal` | Stop a goal for good; its branch and PR stay. |

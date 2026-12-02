@@ -53,7 +53,8 @@ async def create_plan_goal(project_id: str, parent_issue: int) -> str:
     read-only planning session asks numbered questions on the issue, reads the
     owner's reply as the answers, and writes the plan and a sub-issue graph;
     approve it on the console and devclaw builds the sub-issues. The goal id is
-    ``plan-<project_id>-<parent_issue>``."""
+    ``plan-<project_id>-<parent_issue>``, with a ``-2``, ``-3``… suffix when a
+    closed goal already holds it."""
     if parent_issue < 1:
         raise ToolError("create_plan_goal requires parent_issue — an issue number")
     resolved = _resolve_project_or_reject(project_id, "create_plan_goal")
