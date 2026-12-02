@@ -468,8 +468,7 @@ async def test_a_not_achieved_verdict_starts_a_fix_session_then_stops_after_two_
     assert await tick_goal(goal, ctx(FakeWorld(pr=GREEN))) == "spawned"
     fix = _sessions(store, goal.id)[0]
     assert fix.kind == "implement_feature" and rec.merges == [] and "fix=1" in rec.comments[0][1]
-    assert "/health returns 200" in fix.goal and "route missing" in fix.goal and "docs updated" not in fix.goal
-    assert "BEGIN UNTRUSTED REFUSED CLAUSES" in fix.goal
+    assert fix.goal == "o/r#1" and "route missing" in fix.refused and "docs updated" not in fix.refused
     store.claim_pending(fix.id)
     store.mark_done(fix.id, "{}", pr_url="u", exit=exit_)
     refusal = _comment(29, 5, "v", "verdict", head="abc123", task=review.id, achieved="0", unreadable="0", fix="1")

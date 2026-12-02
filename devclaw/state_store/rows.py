@@ -78,6 +78,8 @@ class Task:
     notified: bool = False
     #: the Claude Code session that ran this task — resumed after a quota pause
     session_id: Optional[str] = None
+    #: the done-gate's unmet clauses a fix session must close — the verdict's, not on the issue
+    refused: str = ""
 
     def to_dict(self) -> dict:
         return {
@@ -217,6 +219,7 @@ def _row_to_task(r: sqlite3.Row) -> Task:
         exit_detail=_col(r, "exit_detail"),
         notified=bool(_col(r, "notified", 0)),
         session_id=_col(r, "session_id"),
+        refused=_col(r, "refused", ""),
     )
 
 

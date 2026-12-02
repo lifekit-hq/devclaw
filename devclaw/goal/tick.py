@@ -18,7 +18,6 @@ from ..plan.lint import scope_section
 from ..state_store import EXIT_BLOCKED, EXIT_DELIVERED, EXIT_DONE, EXIT_INTERRUPTED, EXIT_NOTHING, EXIT_REVIEW, Goal, StateStore, Task
 from . import blast as _blast, donegate as _donegate, github as _gh
 from .notify import Notifier
-from .prompts import review_brief, session_brief
 from .world import World, WorldReader
 
 PostComment = Callable[[str, int, str], Awaitable[str]]
@@ -58,9 +57,14 @@ async def _ping(ctx: TickContext, text: str) -> None:
     except Exception: pass  # noqa: BLE001 — a ping never breaks a tick
 
 
-async def _spawn(ctx: TickContext, goal: Goal, world: World, kind: str, brief: str, outcome: str) -> str:
+def goal_ref(goal: Goal) -> str:
+    """What a session row stores of the contract: the issues' address, never their text (decision 0019)."""
+    return f"{_gh.owner_repo(goal.repo_url) or goal.repo_url}#{','.join(str(n) for n in goal.issues)}"
+
+
+async def _spawn(ctx: TickContext, goal: Goal, world: World, kind: str, outcome: str, refused: str = "") -> str:
     """Create the row inside one transaction with the fingerprint it was given,
-    in the goal's leased worktree. No worktree, no session: the row settles
+    in the goal's leased worktree. The brief is built from the live issue when the row runs. No worktree, no session: the row settles
     ``INTERRUPTED`` with the lease error, so the next tick tries again."""
     checkout, unplaced = goal.workspace_dir, None
     try:
@@ -70,10 +74,10 @@ async def _spawn(ctx: TickContext, goal: Goal, world: World, kind: str, brief: s
         ctx.log(goal.id, unplaced)
     with ctx.store.transaction():
         ctx.queue.submit(  # type: ignore[attr-defined]
-            kind=kind, workspace_dir=checkout, goal=brief, verify_cmd=None,
+            kind=kind, workspace_dir=checkout, goal=goal_ref(goal), verify_cmd=None,
             deliver=(kind != "review_repository"), parent_goal_id=goal.id,
             target_branch=goal.branch, project_id=goal.project_id, pump=False,
-            unplaced=unplaced,
+            unplaced=unplaced, refused=refused,
         )
         ctx.store.set_goal_last_seen(goal.id, world.fingerprint_json())
     if unplaced is not None:
@@ -155,8 +159,8 @@ async def tick_goal(goal: Goal, ctx: TickContext) -> str:
 
     if last is not None and last.exit == EXIT_INTERRUPTED:
         if last.kind == "review_repository":
-            return await _spawn(ctx, goal, world, "review_repository", review_brief(goal, world), "gate")
-        return await _spawn(ctx, goal, world, "implement_feature", session_brief(goal, world, last), "resumed")
+            return await _spawn(ctx, goal, world, "review_repository", "gate")
+        return await _spawn(ctx, goal, world, "implement_feature", "resumed")
 
     # a verdict is about the head the review read; a moved PR falls through to a fresh session
     if last is not None and last.exit == EXIT_REVIEW and (last.pre_run_sha or head) == head:
@@ -176,7 +180,7 @@ async def tick_goal(goal: Goal, ctx: TickContext) -> str:
             if not verdicts or (len(verdicts) == len(unreadable) == 1):
                 if not verdicts and (held := await _scope_gate(ctx, goal, world, last)):
                     return held
-                return await _spawn(ctx, goal, world, "review_repository", review_brief(goal, world), "gate")
+                return await _spawn(ctx, goal, world, "review_repository", "gate")
             if unreadable and len(unreadable) >= 2:
                 return await _block(ctx, goal, world, task_id=last.id, head=head,
                                     kind="done-gate unreadable twice",
@@ -191,7 +195,7 @@ async def tick_goal(goal: Goal, ctx: TickContext) -> str:
 
     if goal.last_seen_json == world.fingerprint_json():
         return "idle"
-    return await _spawn(ctx, goal, world, "implement_feature", session_brief(goal, world, last), "spawned")
+    return await _spawn(ctx, goal, world, "implement_feature", "spawned")
 
 
 async def _scope_gate(ctx: TickContext, goal: Goal, world: World, last: Task) -> Optional[str]:
@@ -215,7 +219,7 @@ async def _scope_gate(ctx: TickContext, goal: Goal, world: World, last: Task) ->
                            + f"\n**devclaw scope check: SCOPE_EXCEEDED** — {text}.\n\nRevert them and propose DONE "
                            "again, or end BLOCKED saying why the contract needs them.")
     world = await ctx.world.read(goal)  # the record is now a fact the session reads
-    return await _spawn(ctx, goal, world, "implement_feature", session_brief(goal, world, last), "resumed")
+    return await _spawn(ctx, goal, world, "implement_feature", "resumed")
 
 
 async def _settle_review(ctx: TickContext, goal: Goal, world: World, review: Task) -> Optional[str]:
@@ -247,7 +251,7 @@ async def _settle_review(ctx: TickContext, goal: Goal, world: World, review: Tas
         if world.fix_rounds() > FIX_ROUNDS:
             return await _block(ctx, goal, world, task_id=review.id, head=world.pr.head_sha, kind="done-gate refused",
                                 text=f"{FIX_ROUNDS} fix rounds did not satisfy the contract. Still unsatisfied:\n\n{clauses}")
-        return await _spawn(ctx, goal, world, "implement_feature", session_brief(goal, world, review, clauses), "spawned")
+        return await _spawn(ctx, goal, world, "implement_feature", "spawned", refused=clauses)
     if existing[-1].field("achieved") == "1":
         return await _merge(ctx, goal, world)
     # refused, and the goal is not blocked: the owner has answered since

@@ -75,14 +75,14 @@ class StateStore(ControlPlaneMixin, EventsMixin, GoalsMixin, PreferencesMixin):
                     verify_cmd: Optional[str] = None, deliver: bool = False,
                     parent_goal_id: Optional[str] = None,
                     target_branch: Optional[str] = None,
-                    project_id: Optional[str] = None) -> None:
+                    project_id: Optional[str] = None, refused: str = "") -> None:
         with self._lock:
             self._db.execute(
                 "INSERT INTO tasks (id, kind, status, workspace_dir, goal, created_at, verify_cmd, "
-                "deliver, parent_goal_id, target_branch, project_id) "
-                "VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)",
+                "deliver, parent_goal_id, target_branch, project_id, refused) "
+                "VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (id, kind, workspace_dir, goal, _now_ms(), verify_cmd, 1 if deliver else 0,
-                 parent_goal_id, target_branch, project_id),
+                 parent_goal_id, target_branch, project_id, refused),
             )
             self._commit()
 
@@ -263,13 +263,14 @@ class StateStore(ControlPlaneMixin, EventsMixin, GoalsMixin, PreferencesMixin):
                 self._commit()
         return ids
 
-    def requeue_task(self, task_id: str) -> bool:
-        """running → pending after a usage-limit pause; ``pause_count`` counts it."""
+    def requeue_task(self, task_id: str, *, started: bool = True) -> bool:
+        """running → pending after a pause; ``pause_count`` counts the pause of a session that
+        began (``started``), so its next run resumes it — a row that never ran stays fresh."""
         with self._lock:
             cur = self._db.execute(
-                "UPDATE tasks SET status = 'pending', started_at = NULL, pause_count = pause_count + 1 "
+                "UPDATE tasks SET status = 'pending', started_at = NULL, pause_count = pause_count + ? "
                 "WHERE id = ? AND status = 'running'",
-                (task_id,),
+                (1 if started else 0, task_id),
             )
             self._commit()
             return cur.rowcount > 0

@@ -59,10 +59,10 @@ class TaskQueue(SettleMixin, AdmissionMixin):
         self._running_tasks: dict[str, asyncio.Task] = {}
         self._tick_task: Optional[asyncio.Task] = None
         self._hold_logged: Optional[str] = None
-        #: rebuilds a resumed row's brief from the live issue (the goal layer installs it)
-        self._rebrief: Optional[Callable[[Task], Awaitable[Optional[str]]]] = None
+        #: builds a goal row's brief from the live issue each time it runs (the goal layer installs it)
+        self._rebrief: Optional[Callable[[Task], Awaitable[str]]] = None
 
-    def set_rebrief(self, hook: Optional[Callable[[Task], Awaitable[Optional[str]]]]) -> None:
+    def set_rebrief(self, hook: Optional[Callable[[Task], Awaitable[str]]]) -> None:
         self._rebrief = hook
 
     def set_on_settle(self, hook: Optional[Callable[[], None]]) -> None:
@@ -108,7 +108,7 @@ class TaskQueue(SettleMixin, AdmissionMixin):
                verify_cmd: Optional[str] = None, deliver: bool = False,
                parent_goal_id: Optional[str] = None, target_branch: Optional[str] = None,
                project_id: Optional[str] = None, pump: bool = True,
-               unplaced: Optional[str] = None) -> str:
+               unplaced: Optional[str] = None, refused: str = "") -> str:
         """Create a pending row and (by default) reconcile at once. ``pump=False``
         lets a caller create the row inside its own transaction and pump after
         it commits. ``unplaced`` is why the session has nowhere to run: the row
@@ -117,7 +117,7 @@ class TaskQueue(SettleMixin, AdmissionMixin):
         self._store.create_task(
             id=task_id, kind=kind, workspace_dir=workspace_dir, goal=goal,
             verify_cmd=verify_cmd, deliver=deliver, parent_goal_id=parent_goal_id,
-            target_branch=target_branch, project_id=project_id,
+            target_branch=target_branch, project_id=project_id, refused=refused,
         )
         if unplaced is not None:
             detail = f"workspace prep failed: {unplaced}"

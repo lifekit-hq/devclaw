@@ -21,11 +21,12 @@ tick again (settle wakes it)
 **Fails if** — every hop names its failure:
 
 - the world cannot be read → `unreadable`, nothing spawns, logged;
+- the row's issue cannot be read when it runs (a row stores only the issue ref; its brief is built from the live issue at every launch, #1067) → the row requeues untouched, dispatch pauses `UNREADABLE_PAUSE_S` with `issue unreadable (<ref>)` recorded, and it never runs on stale text;
 - no treehouse worktree can be leased, or treehouse cannot say whether the goal already holds one → `unleased`: an `INTERRUPTED` task is recorded carrying the lease error (`workspace prep failed: no worktree leased: …`) and no session runs; the next tick retries — each retry is another row, so it stops at the goal's daily session cap (`DEVCLAW_GOAL_SESSIONS_PER_DAY`) — and the retry runs as `implement_feature` in a fresh session, like any interrupted task's successor;
 - the goal checkout cannot be placed on the branch → `INTERRUPTED`; the next tick starts a fresh session;
 - the engine refuses (missing skills) → `INTERRUPTED`;
 - a usage limit → the account pauses, the work is snapshotted, the row requeues
-  with its tree kept and `--resume`s its own session — the only path that resumes one — on a brief rebuilt from the issue as it reads now (an edited `## Done when` is seen; an unreadable issue keeps the stored brief, #1067);
+  with its tree kept and `--resume`s its own session — the only path that resumes one — on a brief rebuilt from the issue as it reads now (an edited `## Done when` is seen, #1067);
 - no first frame within `DEVCLAW_FIRST_FRAME_S`, or a silent stream for
   `DEVCLAW_SILENCE_S` → the session's process group is killed, the tree is
   snapshotted, `INTERRUPTED`; the next row resets the goal branch and starts a

@@ -40,6 +40,8 @@ if TYPE_CHECKING:
 
 #: usage-limit pause → requeue cycles one task gets before it is failed.
 MAX_PAUSE_REQUEUES = 5
+#: how long dispatch waits before a row whose issue could not be read is tried again.
+UNREADABLE_PAUSE_S = 300
 
 #: the session's exit line — last match wins (the engine already turned a
 #: ``BLOCKED:`` line into a blocked result; this reads the other three).
@@ -113,7 +115,7 @@ class SettleMixin:
     if TYPE_CHECKING:
         _store: StateStore
         _runner: Engine
-        _rebrief: "Callable[[Task], Awaitable[Optional[str]]] | None"
+        _rebrief: "Callable[[Task], Awaitable[str]] | None"
 
         def _pump(self) -> None: ...
         def _fire_settle(self) -> None: ...
@@ -142,6 +144,20 @@ class SettleMixin:
             return
         resumed = row.pause_count > 0
 
+        # 0. the brief is read from the issue NOW, at every launch: the row holds only its ref. An
+        # unreadable issue pauses the row (nothing placed yet) — it never runs on stale text.
+        if row.parent_goal_id and self._rebrief is not None:
+            try:
+                goal = await self._rebrief(row)
+            except Exception as err:  # noqa: BLE001
+                reason = f"issue unreadable ({row.goal}): {err}"
+                self._store.set_global_pause(_now_ms() + UNREADABLE_PAUSE_S * 1000, reason[:160])
+                self._store.requeue_task(task_id, started=False)
+                self._store.append_event(task_id=task_id, type="paused", source="devclaw",
+                                         payload_json=json.dumps({"reason": reason}))
+                sys.stderr.write(f"task-queue: {task_id} {reason} — paused {UNREADABLE_PAUSE_S}s, requeued\n")
+                return
+
         # 1. place the goal branch (a pause-resume keeps the tree as it is)
         if row.target_branch and not resumed:
             try:
@@ -166,12 +182,7 @@ class SettleMixin:
             if pre_run_sha:
                 self._store.set_task_pre_run_sha(task_id, pre_run_sha)
 
-        # 3. run ONE session. A resume reads the issue again: its edited Done when is the contract.
-        if resumed and self._rebrief is not None:
-            try:
-                goal = await self._rebrief(row) or goal
-            except Exception as err:  # noqa: BLE001 - an unreadable issue keeps the stored brief
-                sys.stderr.write(f"task-queue: rebrief failed task={task_id}: {err}\n")
+        # 3. run ONE session
         brief = goal if not resumed else (
             "[Resuming after an interruption] A previous session was cut off mid-work; "
             "its partial progress is in the tree (possibly as a 'wip(devclaw)' commit). "
