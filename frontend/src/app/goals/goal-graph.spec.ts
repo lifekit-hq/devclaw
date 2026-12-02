@@ -31,7 +31,7 @@ describe('the goal graph', () => {
         {from: 3, to: 4},
       ],
     } satisfies GoalGraph);
-    const at = (n: number) => placed.nodes.find(p => p.number === n)!;
+    const at = (n: number) => placed.nodes.filter(p => p.number === n)[0];
     expect([at(1).layer, at(2).layer, at(3).layer, at(4).layer]).toEqual([0, 1, 1, 2]);
     expect(at(2).row).not.toBe(at(3).row);
     expect(at(4).status).toBe('blocked');

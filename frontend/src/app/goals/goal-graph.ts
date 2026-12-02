@@ -47,7 +47,9 @@ export function placeGraph(graph: GoalGraph): PlacedGraph {
       return known;
     }
     const deeper = (blockers.get(n) ?? []).filter(b => !seen.has(b));
-    const value = deeper.length ? 1 + Math.max(...deeper.map(b => layer(b, new Set([...seen, n])))) : 0;
+    const value = deeper.length
+      ? 1 + Math.max(...deeper.map(b => layer(b, new Set([...seen, n]))))
+      : 0;
     layerOf.set(n, value);
     return value;
   };
@@ -58,14 +60,18 @@ export function placeGraph(graph: GoalGraph): PlacedGraph {
     const row = rowsUsed.get(l) ?? 0;
     rowsUsed.set(l, row + 1);
     const open = (blockers.get(n.number) ?? []).filter(b => {
-      const blocker = byNumber.get(b)!;
-      return blocker.state !== 'closed' && blocker.pr?.state !== 'merged';
+      const blocker = byNumber.get(b);
+      return blocker && blocker.state !== 'closed' && blocker.pr?.state !== 'merged';
     }).length;
     placed.set(n.number, {...n, status: nodeStatus(n, open), layer: l, row});
   }
   return {
     nodes: [...placed.values()],
-    edges: edges.map(e => ({from: placed.get(e.from)!, to: placed.get(e.to)!})),
+    edges: edges.flatMap(e => {
+      const from = placed.get(e.from);
+      const to = placed.get(e.to);
+      return from && to ? [{from, to}] : [];
+    }),
     layers: Math.max(0, ...[...rowsUsed.keys()].map(l => l + 1)),
     rows: Math.max(0, ...rowsUsed.values()),
   };

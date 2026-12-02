@@ -10,6 +10,7 @@ const W = 200;
 const H = 64;
 const GAP_X = 56;
 const GAP_Y = 16;
+const HALF = 2;
 
 const VARIANT: Record<NodeStatus, TagVariant> = {
   merged: 'success',
@@ -28,11 +29,11 @@ const VARIANT: Record<NodeStatus, TagVariant> = {
   template: `
     @if (placed(); as g) {
       <div class="overflow-x-auto" role="group" aria-label="Task graph">
-        <div class="relative" [style.width.px]="width()" [style.height.px]="height()">
+        <div [style.width.px]="width()" [style.height.px]="height()" class="relative">
           <svg
-            class="absolute inset-0 text-text-secondary"
             [attr.width]="width()"
             [attr.height]="height()"
+            class="absolute inset-0 text-text-secondary"
             aria-hidden="true"
           >
             @for (e of paths(); track e.key) {
@@ -41,7 +42,6 @@ const VARIANT: Record<NodeStatus, TagVariant> = {
           </svg>
           @for (n of g.nodes; track n.number) {
             <a
-              class="absolute flex flex-col justify-between rounded-cmn-md border border-border-default bg-surface-bg px-cmn-3 py-cmn-2 text-cmn-xs"
               [style.left.px]="x(n.layer)"
               [style.top.px]="y(n.row)"
               [style.width.px]="w"
@@ -49,6 +49,7 @@ const VARIANT: Record<NodeStatus, TagVariant> = {
               [attr.data-status]="n.status"
               [attr.data-node]="n.number"
               [href]="n.pr?.url ?? null"
+              class="absolute flex flex-col justify-between rounded-cmn-md border border-border-default bg-surface-bg px-cmn-3 py-cmn-2 text-cmn-xs"
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -78,10 +79,10 @@ export class GoalGraphComponent {
   protected readonly paths = computed(() =>
     (this.placed()?.edges ?? []).map(e => {
       const x1 = this.x(e.from.layer) + W;
-      const y1 = this.y(e.from.row) + H / 2;
+      const y1 = this.y(e.from.row) + H / HALF;
       const x2 = this.x(e.to.layer);
-      const y2 = this.y(e.to.row) + H / 2;
-      const mid = (x1 + x2) / 2;
+      const y2 = this.y(e.to.row) + H / HALF;
+      const mid = (x1 + x2) / HALF;
       return {
         key: `${e.from.number}-${e.to.number}`,
         d: `M${x1} ${y1} C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}`,
