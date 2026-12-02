@@ -220,4 +220,21 @@ async def test_the_final_plan_writes_a_lint_clean_graph_and_a_bad_one_writes_not
     assert await plan_tick(g2, c2) == "graph rejected"
     assert t2.comments == [] and t2.edits == 0 and store2.get_goal("g2").plan_state == "clarifying"
     assert draft.parse_graph([{"key": "a"}]) is None and draft.parse_graph([]) is None
+    ok = {"key": "a", "title": "A", "done_when": ["`f()` is 1"], "scope": ["devclaw/plan/"], "est_changed_lines": 5}
+    assert draft.parse_graph([ok]) is not None
+    for field, value in (("blocked_by", "store"), ("blocked_by", [1]), ("scope", "devclaw/plan/"), ("done_when", [None])):
+        assert draft.parse_graph([{**ok, field: value}]) is None
     store2.close()
+
+
+async def test_a_failed_body_write_after_the_graph_post_is_idle_on_the_next_tick(world):
+    goal, ctx, thread, sessions, answers, store = world
+    answers.extend([_out(PLAN), _out(PLAN)])
+
+    async def refuse(repo_url, number, body):
+        return False
+    ctx.edit_body = refuse
+    assert await plan_tick(goal, ctx) == "write failed"
+    posted = len(thread.comments)
+    assert await plan_tick(store.get_goal("g"), ctx) == "idle"
+    assert len(sessions) == 1 and len(thread.comments) == posted

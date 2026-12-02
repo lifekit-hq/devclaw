@@ -17,8 +17,11 @@ from devclaw.plan.lint import Draft, lint
 _AUTHORS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 
 
-def _strs(v: object) -> list[str]:
-    return [s.strip() for s in v if isinstance(s, str) and s.strip()] if isinstance(v, list) else []
+def _strs(v: object) -> Optional[list[str]]:
+    """The stripped strings of a list of strings; None when it is not one (a dropped edge must not pass silently)."""
+    if not isinstance(v, list) or not all(isinstance(s, str) for s in v):
+        return None
+    return [s.strip() for s in v if s.strip()]
 
 
 def parse_graph(raw: object) -> Optional[list[PlannedIssue]]:
@@ -33,11 +36,14 @@ def parse_graph(raw: object) -> Optional[list[PlannedIssue]]:
         if isinstance(lines, bool) or not (lines is None or isinstance(lines, int)) \
                 or isinstance(migrations, bool) or not isinstance(migrations, int):
             return None
+        done_when, scope, blocked_by = (_strs(d.get(k, [])) for k in ("done_when", "scope", "blocked_by"))
+        if done_when is None or scope is None or blocked_by is None:
+            return None
         out.append(PlannedIssue(
             d["key"].strip(),
-            Draft(title=d["title"].strip(), done_when=_strs(d.get("done_when")), scope=_strs(d.get("scope")),
+            Draft(title=d["title"].strip(), done_when=done_when, scope=scope,
                   est_changed_lines=lines, migrations=migrations, body=str(d.get("body") or "")),
-            tuple(_strs(d.get("blocked_by")))))
+            tuple(blocked_by)))
     return out
 
 

@@ -83,3 +83,14 @@ def test_approve_route_files_the_drafted_graph(monkeypatch):
     monkeypatch.setattr(route._approve, "approve", refuse)
     r = client.post("/api/goals/pr-ap/plan/approve")
     assert r.status_code == 422 and r.json()["findings"]["a"][0]["rule"] == "named-scope"
+
+
+def test_approve_route_maps_a_lost_race_to_409(monkeypatch):
+    _goal("pr-race", "planned")
+
+    async def lose(st, goal_id, planned):
+        raise route.IllegalPlanTransition("plan state moved concurrently")
+    monkeypatch.setattr(route._approve, "approve", lose)
+    _thread(monkeypatch, [_comment(1, draft.render_graph(GOOD))])
+    r = TestClient(mcp.http_app()).post("/api/goals/pr-race/plan/approve")
+    assert r.status_code == 409 and "concurrently" in r.json()["error"]

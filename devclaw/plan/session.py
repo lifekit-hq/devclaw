@@ -192,5 +192,10 @@ async def plan_tick(goal: Goal, ctx: PlanContext) -> str:
         await ctx.post_comment(repo_url, number, _gh.marker("plan_written", rounds=n - 1)
                                + "\n**devclaw planning:** the plan is written into this issue's body. Review it, then approve.")
         return "planned"
+    if outcome == "write failed":
+        try:
+            seen = thread_fingerprint(issue, await ctx.list_comments(repo_url, number))  # the graph comment is now part of the thread
+        except _gh.IssueError:
+            pass
     ctx.store.set_goal_last_seen(goal.id, seen)
     return outcome

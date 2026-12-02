@@ -4,6 +4,8 @@ thread; nothing is stored here."""
 
 from __future__ import annotations
 
+import asyncio
+
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
@@ -12,7 +14,11 @@ from devclaw.plan import approve as _approve
 from devclaw.plan import draft as _draft
 from devclaw.plan.session import _ANSWERERS, MAX_ROUNDS, _replies
 
+from devclaw.state_store import IllegalPlanTransition
+
 from .._state import mcp, store
+
+_approving: dict[str, asyncio.Lock] = {}  # one approval at a time per goal: filing is not safe to run twice
 
 
 def _planning(goal_id: str):
@@ -80,7 +86,14 @@ async def plan_approve(request: Request) -> Response:
     planned = _draft.read_graph(comments)
     if planned is None:
         return JSONResponse({"error": "no_graph"}, status_code=409)
-    result = await _approve.approve(store, goal.id, planned)
+    lock = _approving.setdefault(goal.id, asyncio.Lock())
+    if lock.locked():
+        return JSONResponse({"error": "approval_in_progress"}, status_code=409)
+    async with lock:
+        try:
+            result = await _approve.approve(store, goal.id, planned)
+        except (IllegalPlanTransition, KeyError) as e:
+            return JSONResponse({"error": str(e)}, status_code=409)
     if result.approved:
         return JSONResponse({"approved": True, "issues": result.issues})
     return JSONResponse({"approved": False, "error": result.error, "issues": result.issues,
