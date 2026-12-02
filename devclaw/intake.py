@@ -14,6 +14,7 @@ restarts and instances. Every pick and skip is an event under task id
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from itertools import zip_longest
 
@@ -21,6 +22,7 @@ from . import config as _config
 from .dispatch_gate import operator_block
 from .goal import github as _gh
 from .goal.service import GoalService
+from .goal.prompts import review_brief, session_brief
 from .plan import writer as _plan_writer
 from .plan import PlanContext, plan_tick
 from .plan.advance import advance as advance_plan, is_plan_goal
@@ -28,6 +30,7 @@ from .plan.runner import PlanPaused, read_only_session
 from .state_store import _now_ms
 
 INTAKE_TASK_ID = "intake"
+_REFUSED_RE = re.compile(r"^=+ BEGIN UNTRUSTED REFUSED CLAUSES\b.*?=+\n(.*?)\n=+ END UNTRUSTED REFUSED CLAUSES", re.M | re.S)
 
 
 async def search_ready(repo_url: str) -> list[dict]:
@@ -149,6 +152,21 @@ class IntakeGoalService(GoalService):
         self._plan_writer = plan_writer
         self._intake_search = intake_search
         self._intake_post = intake_post
+        if hasattr(self._queue, "set_rebrief"):
+            self._queue.set_rebrief(self.rebrief)
+
+    async def rebrief(self, row) -> "str | None":
+        """A resumed session's brief, rebuilt from the issue as it reads NOW, so an edited
+        Done when is the contract (decision 0019: the issue owns it). None keeps the stored
+        brief when the issue cannot be read."""
+        goal = self._store.get_goal(row.parent_goal_id) if row.parent_goal_id else None
+        world = await self._ctx.world.read(goal) if goal is not None else None
+        if goal is None or world is None or not world.issues:
+            return None
+        if row.kind == "review_repository":
+            return review_brief(goal, world)
+        refused = _REFUSED_RE.search(row.goal or "")  # the verdict's clauses are not on the issue
+        return session_brief(goal, world, self._store.task_before(goal.id, row.id), refused.group(1).strip() if refused else "")
 
     async def tick_all(self) -> dict[str, str]:
         try:

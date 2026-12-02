@@ -16,7 +16,7 @@ import asyncio
 import json
 import sys
 import uuid
-from typing import Callable, Optional
+from typing import Awaitable, Callable, Optional
 
 from . import config as _config
 from .dispatch_gate import operator_block
@@ -24,7 +24,7 @@ from .engine import Engine
 from .engine.claude import run_claude
 from .queue.admission import AdmissionMixin
 from .queue.settle import SettleMixin
-from .state_store import EXIT_INTERRUPTED, StateStore, TaskKind, _now_ms
+from .state_store import EXIT_INTERRUPTED, StateStore, Task, TaskKind, _now_ms
 
 #: default cap on concurrently-running sessions; ``set_max_concurrent`` beats it.
 GLOBAL_MAX_CONCURRENT = _config.GLOBAL_MAX_CONCURRENT
@@ -59,6 +59,11 @@ class TaskQueue(SettleMixin, AdmissionMixin):
         self._running_tasks: dict[str, asyncio.Task] = {}
         self._tick_task: Optional[asyncio.Task] = None
         self._hold_logged: Optional[str] = None
+        #: rebuilds a resumed row's brief from the live issue (the goal layer installs it)
+        self._rebrief: Optional[Callable[[Task], Awaitable[Optional[str]]]] = None
+
+    def set_rebrief(self, hook: Optional[Callable[[Task], Awaitable[Optional[str]]]]) -> None:
+        self._rebrief = hook
 
     def set_on_settle(self, hook: Optional[Callable[[], None]]) -> None:
         self._on_settle = hook

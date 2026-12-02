@@ -204,6 +204,16 @@ class StateStore(ControlPlaneMixin, EventsMixin, GoalsMixin, PreferencesMixin):
             ).fetchone()
         return _row_to_task(row) if row else None
 
+    def task_before(self, goal_id: str, task_id: str) -> Optional[Task]:
+        """The goal's task created just before ``task_id`` (what a resumed session's predecessor said)."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT * FROM tasks WHERE parent_goal_id = ? AND created_at < "
+                "(SELECT created_at FROM tasks WHERE id = ?) ORDER BY created_at DESC LIMIT 1",
+                (goal_id, task_id),
+            ).fetchone()
+        return _row_to_task(row) if row else None
+
     def goal_has_live_task(self, goal_id: str) -> bool:
         with self._lock:
             row = self._db.execute(

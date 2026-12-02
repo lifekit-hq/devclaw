@@ -21,14 +21,14 @@ import json
 import re
 import sys
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Awaitable, Callable, Optional
 
 from ..engine import EngineEvent, EngineRequest
 from ..engine.workspace import WorkspaceError, prepare_workspace
 from ..loom.limits import classify_failure, pause_seconds
 from ..state_store import (
     EXIT_BLOCKED, EXIT_DELIVERED, EXIT_DONE, EXIT_INTERRUPTED, EXIT_NOTHING,
-    EXIT_REVIEW, TaskKind, _now_ms,
+    EXIT_REVIEW, Task, TaskKind, _now_ms,
 )
 from ..task_git import (
     _git_commit_exists_sync, _git_head_sync, _git_tracked_changes_sync, _wip_commit_sync,
@@ -113,6 +113,7 @@ class SettleMixin:
     if TYPE_CHECKING:
         _store: StateStore
         _runner: Engine
+        _rebrief: "Callable[[Task], Awaitable[Optional[str]]] | None"
 
         def _pump(self) -> None: ...
         def _fire_settle(self) -> None: ...
@@ -165,7 +166,12 @@ class SettleMixin:
             if pre_run_sha:
                 self._store.set_task_pre_run_sha(task_id, pre_run_sha)
 
-        # 3. run ONE session
+        # 3. run ONE session. A resume reads the issue again: its edited Done when is the contract.
+        if resumed and self._rebrief is not None:
+            try:
+                goal = await self._rebrief(row) or goal
+            except Exception as err:  # noqa: BLE001 - an unreadable issue keeps the stored brief
+                sys.stderr.write(f"task-queue: rebrief failed task={task_id}: {err}\n")
         brief = goal if not resumed else (
             "[Resuming after an interruption] A previous session was cut off mid-work; "
             "its partial progress is in the tree (possibly as a 'wip(devclaw)' commit). "

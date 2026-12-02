@@ -25,7 +25,7 @@ tick again (settle wakes it)
 - the goal checkout cannot be placed on the branch → `INTERRUPTED`; the next tick starts a fresh session;
 - the engine refuses (missing skills) → `INTERRUPTED`;
 - a usage limit → the account pauses, the work is snapshotted, the row requeues
-  with its tree kept and `--resume`s its own session — the only path that resumes one;
+  with its tree kept and `--resume`s its own session — the only path that resumes one — on a brief rebuilt from the issue as it reads now (an edited `## Done when` is seen; an unreadable issue keeps the stored brief, #1067);
 - no first frame within `DEVCLAW_FIRST_FRAME_S`, or a silent stream for
   `DEVCLAW_SILENCE_S` → the session's process group is killed, the tree is
   snapshotted, `INTERRUPTED`; the next row resets the goal branch and starts a
