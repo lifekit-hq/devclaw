@@ -1,11 +1,13 @@
-"""Autonomous issue intake (#1075): open ``ready`` issues of active registered
-projects become goals, before every goal-layer sweep.
+"""Issue intake (#1075): open ``ready`` issues of active registered projects
+become goals, before every goal-layer sweep. Since #1084 only the sub-issues of
+an executing plan goal qualify; any other ``ready`` issue needs
+``DEVCLAW_LEGACY_INTAKE``.
 
 Deterministic, no judgment: one GitHub search per project; an issue is picked
 only with a ``## Done when`` section, no open blocker and no goal holding it;
 the goal id ``auto-<project>-<n>`` makes a second goal impossible across
 restarts and instances. Every pick and skip is an event under task id
-``intake`` (``get_events("intake")``). Off unless ``DEVCLAW_AUTONOMOUS_INTAKE``.
+``intake`` (``get_events("intake")``).
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from . import config as _config
 from .dispatch_gate import operator_block
 from .goal import github as _gh
 from .goal.service import GoalService
+from .plan import writer as _plan_writer
 from .plan.advance import advance as advance_plan, is_plan_goal
 from .state_store import _now_ms
 
@@ -44,10 +47,21 @@ def goal_id_for(project_id: str, number: int) -> str:
     return f"auto-{project_id}-{number}"
 
 
+async def _planned_issues(open_goals, sub_issues) -> dict[str, set[int]]:
+    """Per repo url, the sub-issue numbers of its executing plan goals."""
+    planned: dict[str, set[int]] = {}
+    for g in open_goals:
+        if is_plan_goal(g):
+            subs = await sub_issues(g.repo_url, g.parent_issue_number)
+            planned.setdefault(g.repo_url, set()).update(s.number for s in subs or ())
+    return planned
+
+
 async def run_intake(service: GoalService, registry, store, *, search=search_ready,
-                     post_comment=_gh.post_comment) -> list[str]:
-    """One intake pass; returns the ids of the goals it created."""
-    if not _config.autonomous_intake() or registry is None:
+                     post_comment=_gh.post_comment, sub_issues=_plan_writer.list_sub_issues) -> list[str]:
+    """One intake pass; returns the ids of the goals it created. Without
+    ``DEVCLAW_LEGACY_INTAKE`` only the sub-issues of an executing plan goal qualify."""
+    if registry is None:
         return []
 
     def event(kind: str, **payload: object) -> None:
@@ -64,6 +78,9 @@ async def run_intake(service: GoalService, registry, store, *, search=search_rea
         return []
     open_goals = store.list_goals(open_only=True)
     held = {(g.repo_url, n) for g in open_goals for n in g.issues}
+    planned = None if _config.autonomous_intake() else await _planned_issues(open_goals, sub_issues)
+    if planned is not None and not any(planned.values()):
+        return []
     per_project = _config.intake_per_project()
     queues: list[list[tuple]] = []
     for p in sorted(registry.list(status="active"), key=lambda p: p.id):
@@ -71,6 +88,8 @@ async def run_intake(service: GoalService, registry, store, *, search=search_rea
             continue
         if not p.workspace_dir:
             event("skipped", project=p.id, reason="no workspace_dir")
+            continue
+        if planned is not None and not planned.get(p.repo_url):
             continue
         try:
             issues = await search(p.repo_url)
@@ -81,6 +100,8 @@ async def run_intake(service: GoalService, registry, store, *, search=search_rea
         picks: list[tuple] = []
         for issue in issues:
             n, reason = int(issue["number"]), ""
+            if planned is not None and n not in planned[p.repo_url]:
+                continue
             if (p.repo_url, n) in held:
                 reason = "held by a goal"
             elif not _gh.extract_acceptance(str(issue.get("body") or "")):
@@ -116,8 +137,10 @@ class IntakeGoalService(GoalService):
     """The goal service with intake run before each sweep. Intake failures
     never stop the sweep."""
 
-    def __init__(self, *args, intake_search=search_ready, intake_post=_gh.post_comment, plan_writer=None, **kwargs) -> None:
+    def __init__(self, *args, intake_search=search_ready, intake_post=_gh.post_comment, plan_writer=None,
+                 intake_sub_issues=_plan_writer.list_sub_issues, **kwargs) -> None:
         super().__init__(*args, **kwargs)
+        self._intake_sub_issues = intake_sub_issues
         self._plan_writer = plan_writer
         self._intake_search = intake_search
         self._intake_post = intake_post
@@ -125,7 +148,8 @@ class IntakeGoalService(GoalService):
     async def tick_all(self) -> dict[str, str]:
         try:
             await run_intake(self, self._registry, self._store,
-                             search=self._intake_search, post_comment=self._intake_post)
+                             search=self._intake_search, post_comment=self._intake_post,
+                             sub_issues=self._intake_sub_issues)
         except Exception as exc:  # noqa: BLE001
             import sys
             sys.stderr.write(f"intake: pass crashed: {exc!r}\n")

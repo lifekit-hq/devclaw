@@ -8,8 +8,10 @@ import json
 import pytest
 
 from devclaw.goal import github as gh
+from devclaw.goal.service import GoalService
 from devclaw.goal.world import WorldReader
 from devclaw.intake import IntakeGoalService, run_intake, search_ready
+from devclaw.plan.writer import SubIssue
 from devclaw.project_registry import ProjectRegistry
 from devclaw.state_store import StateStore
 from devclaw.task_queue import TaskQueue
@@ -38,7 +40,7 @@ class FakeGitHub:
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("DEVCLAW_AUTONOMOUS_INTAKE", "1")
+    monkeypatch.setenv("DEVCLAW_LEGACY_INTAKE", "1")
     monkeypatch.delenv("DEVCLAW_INTAKE_PER_PROJECT", raising=False)
     store = StateStore(str(tmp_path / "t.db"))
     registry = ProjectRegistry(str(tmp_path / "t.db"))
@@ -118,11 +120,11 @@ async def test_intake_round_robins_projects(env, tmp_path):
 async def test_intake_creates_nothing_when_switched_off_or_outside_the_window(env, monkeypatch):
     store, registry, make = env
     fake, svc = make({7: {"body": DONE, "blocked": 0}})
-    monkeypatch.delenv("DEVCLAW_AUTONOMOUS_INTAKE")
+    monkeypatch.delenv("DEVCLAW_LEGACY_INTAKE")
     assert await _intake(svc, store, registry, fake) == []
     await svc.tick_all()
     assert store.list_goals() == []
-    monkeypatch.setenv("DEVCLAW_AUTONOMOUS_INTAKE", "1")
+    monkeypatch.setenv("DEVCLAW_LEGACY_INTAKE", "1")
     store.set_operator_hold(True, "night off")
     assert await _intake(svc, store, registry, fake) == []
     assert store.list_goals() == []
@@ -176,3 +178,49 @@ async def test_intake_records_a_failed_search_and_a_project_without_workspace(en
     assert {"project": "nows", "reason": "no workspace_dir"} in skipped
     assert any(p.get("project") == "p" and p["reason"].startswith("search failed:")
                and "rate limit" in p["reason"] for p in skipped)
+
+
+@pytest.mark.asyncio
+async def test_without_legacy_intake_only_a_plan_goals_sub_issues_become_goals(env, monkeypatch):
+    """#1084: no flag creates no goal from an outside ready issue, yet a ready
+    sub-issue of an executing plan goal still becomes a goal that spawns a session."""
+    store, registry, make = env
+    monkeypatch.delenv("DEVCLAW_LEGACY_INTAKE")
+    fake, svc = make({7: {"body": DONE, "blocked": 0}, 8: {"body": DONE, "blocked": 0}})
+    searched: list[str] = []
+
+    async def never_runs(req):
+        raise AssertionError("engine ran")
+
+    async def _lease_in_place(project_ws, repo_url, goal_id):
+        return project_ws
+
+    async def search(repo_url):
+        searched.append(repo_url)
+        return await fake.search(repo_url)
+
+    async def sub_issues(repo_url, parent):
+        assert (repo_url, parent) == (REPO, 1)
+        return [SubIssue(8, 80, DONE, "open", frozenset({"ready"}))]
+
+    assert await run_intake(svc, registry, store, search=search, post_comment=fake.post,
+                            sub_issues=sub_issues) == []
+    assert searched == []
+    store.create_goal(id="plan-g", project_id="p", workspace_dir="/w", repo_url=REPO, objective="o",
+                      issues=[1], branch="goal/plan-g", plan_state="executing", parent_issue=("o/r", 1))
+    assert await run_intake(svc, registry, store, search=search, post_comment=fake.post,
+                            sub_issues=sub_issues) == ["auto-p-8"]
+    assert store.get_goal("auto-p-7") is None
+    async def no_pr(repo_url, branch):
+        return gh.PrFacts(state="none")
+
+    async def no_comments(repo_url, n):
+        return []
+
+    world = fake.reader()
+    world.pr, world.comments = no_pr, no_comments  # never fall through to the real gh
+    sweep = GoalService(TaskQueue(store, runner=never_runs), store, project_registry=registry,
+                        world_reader=world, post_comment=fake.post, lease=_lease_in_place)
+    await sweep.tick_all()
+    assert [g.id for g in store.list_goals(open_only=True)] == ["plan-g", "auto-p-8"]
+    assert len(store.list_tasks(parent_goal_id="auto-p-8", limit=10)) == 1

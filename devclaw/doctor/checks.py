@@ -231,10 +231,18 @@ def check_projects(store, registry) -> list[Finding]:
     return out or [Finding("projects", Verdict.OK, "no projects registered")]
 
 
+def check_intake(store, registry) -> list[Finding]:
+    """Which issues become goals: only planned ones, or also outside ``ready`` issues."""
+    if _config.autonomous_intake():
+        return [Finding("intake", Verdict.WARN, "legacy — outside `ready` issues become goals",
+                        remedy="unset DEVCLAW_LEGACY_INTAKE; goals come from the planner")]
+    return [Finding("intake", Verdict.OK, "planner only — outside `ready` issues create no goals")]
+
+
 def check_database(store, registry) -> list[Finding]:
     size = store.db_size_bytes()
     return [Finding("database", Verdict.OK, f"{store.db_path} ({size >> 20} MB)")]
 
 
 CHECKS = (check_credentials, check_tools, check_handoff, check_pause, check_goals, check_projects,
-          check_database)
+          check_intake, check_database)

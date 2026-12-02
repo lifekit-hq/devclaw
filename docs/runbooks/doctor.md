@@ -8,6 +8,7 @@
 - **pause** — an active quota/auth pause and when it lifts;
 - **goals** — every open goal's project checkout and its leased treehouse worktree (none until the first spawn);
 - **projects** — every project has a `repo_url` and a `workspace_dir`;
+- **intake** — `ok` while only an executing plan goal's sub-issues become goals; a `warn` when `DEVCLAW_LEGACY_INTAKE` is on, so outside `ready` issues also become goals (#1084);
 - **database** — the file and its size.
 
 Every non-ok finding names its remedy; doctor executes none. Exit code 1 on a
