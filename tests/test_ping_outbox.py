@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from devclaw.goal.service import GoalService
-from devclaw.loom.outbox import CAP, OutboxNotifier
+from devclaw.loom.outbox import CAP, MAX_ATTEMPTS, OutboxNotifier
 from devclaw.state_store import StateStore
 from devclaw.task_queue import TaskQueue
 
@@ -50,3 +50,28 @@ async def test_a_long_outage_drops_the_oldest_pings(tmp_path):
     for i in range(CAP + 5):
         await box.send(f"p{i}")
     assert len(box.pending()) == CAP and box.pending()[-1] == f"p{CAP + 4}"
+
+
+class PickyRelay:
+    def __init__(self, bad) -> None:
+        self.bad, self.got = bad, []
+
+    async def send(self, text):
+        if text == self.bad:
+            return False
+        self.got.append(text)
+        return True
+
+
+async def test_a_permanently_refused_ping_never_holds_back_the_others(tmp_path):
+    store, relay = StateStore(str(tmp_path / "t.db")), PickyRelay("bad")
+    box = OutboxNotifier(relay, store)
+    await box.send("bad")  # attempt 1
+    await box.send("good-1")  # attempt 2
+    await box.send("good-2")  # attempt 3
+    assert relay.got == ["good-1", "good-2"] and box.pending() == ["bad"]
+    for _ in range(MAX_ATTEMPTS - 4):
+        await box.flush()
+    assert box.pending() == ["bad"]  # MAX_ATTEMPTS - 1 refusals: still kept
+    await box.flush()
+    assert box.pending() == [] and relay.got == ["good-1", "good-2"]

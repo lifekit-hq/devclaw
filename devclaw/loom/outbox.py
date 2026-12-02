@@ -7,10 +7,13 @@ store (anything with ``get_meta`` / ``set_meta``), and imports neither."""
 from __future__ import annotations
 
 import json
+import sys
 
 _KEY = "ping_outbox"
 #: a long outage drops the OLDEST pings, never grows without bound
 CAP = 50
+#: a ping the relay refuses this many times is dropped, so one bad ping never holds back the rest
+MAX_ATTEMPTS = 20
 
 
 class OutboxNotifier:
@@ -18,33 +21,39 @@ class OutboxNotifier:
         self._inner = inner
         self._store = store
 
-    def pending(self) -> "list[str]":
+    def _load(self) -> "list[list]":
         try:
-            return [str(t) for t in json.loads(self._store.get_meta(_KEY) or "[]")]
-        except ValueError:
+            return [[str(t), int(n)] for t, n in json.loads(self._store.get_meta(_KEY) or "[]")]
+        except (ValueError, TypeError):
             return []
 
-    def _save(self, texts: "list[str]") -> None:
-        self._store.set_meta(_KEY, json.dumps(texts[-CAP:]))
+    def _save(self, entries: "list[list]") -> None:
+        self._store.set_meta(_KEY, json.dumps(entries[-CAP:]))
+
+    def pending(self) -> "list[str]":
+        return [t for t, _ in self._load()]
 
     async def send(self, text: str) -> bool:
         """Queue the ping, then try to deliver everything queued, oldest first."""
-        self._save([*self.pending(), text])
+        self._save([*self._load(), [text, 0]])
         await self.flush()
         return text not in self.pending()
 
     async def flush(self) -> None:
-        """Re-send unsent pings in order; stop at the first the relay refuses."""
-        sent = 0
-        queue = self.pending()
-        for text in queue:
+        """Try every unsent ping in order; keep the refused ones, drop one past MAX_ATTEMPTS."""
+        queue = self._load()
+        kept = []
+        for text, attempts in queue:
             try:
                 ok = await self._inner.send(text)
             except Exception:  # noqa: BLE001 — a ping never breaks a tick
                 ok = False
-            if not ok:
-                break
-            sent += 1
-        if sent:
-            # pings queued while we awaited stay behind the ones just sent
-            self._save(self.pending()[sent:])
+            if ok:
+                continue
+            if attempts + 1 >= MAX_ATTEMPTS:
+                print(f"devclaw: ping dropped after {MAX_ATTEMPTS} refused attempts: {text[:80]!r}", file=sys.stderr)
+                continue
+            kept.append([text, attempts + 1])
+        if kept != queue:
+            # pings queued while we awaited stay behind the ones just tried
+            self._save([*kept, *self._load()[len(queue) :]])
