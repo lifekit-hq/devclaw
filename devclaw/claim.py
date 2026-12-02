@@ -31,9 +31,10 @@ async def release_issue(repo_url: str, number: int) -> None:
     await gh("api", "-X", "DELETE", f"repos/{owner_repo(repo_url)}/issues/{number}/labels/{quote(LABEL, safe='')}")
 
 
-async def create_claimed(repo_url: str, issues: list, create: Callable[[], Goal]) -> Goal:
+async def create_claimed(repo_url: str, issues: list, create: Callable[[], Goal],
+                         held: Callable[[int], bool]) -> Goal:
     """Refuse an unshaped or already-claimed issue, claim each one, then ``create()`` the goal.
-    A failed create gives the claims back — except the ones an ``IssueHeld`` winner owns."""
+    A failed create gives the claims back — except the issues ``held(n)`` says an open goal owns."""
     from .goal.github import READY_LABEL
     for i in issues:
         if READY_LABEL not in i.labels:
@@ -47,9 +48,10 @@ async def create_claimed(repo_url: str, issues: list, create: Callable[[], Goal]
                 raise RuntimeError(f"could not claim issue #{i.number} on GitHub")
             claimed.append(i.number)
         return create()
-    except Exception as exc:
-        for n in set(claimed) - set(getattr(exc, "issues", ())):
-            await release_issue(repo_url, n)
+    except Exception:
+        for n in claimed:
+            if not held(n):
+                await release_issue(repo_url, n)
         raise
 
 

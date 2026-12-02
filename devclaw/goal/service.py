@@ -143,7 +143,7 @@ class GoalService:
             objective=objective or "; ".join(i.title for i in fetched if i.title)[:300],
             issues=list(issues), branch=f"goal/{goal_id}", size=size_of([(i.title, i.body) for i in fetched]),
             plan_state="executing",  # a coding goal: its issue is already the plan (#1085)
-        ))
+        ), lambda n: any(g.repo_url == repo_url and n in g.issues for g in self._store.list_goals(open_only=True)))
         if self._registry is not None:
             try:
                 self._registry.link_goal(project_id, goal_id)

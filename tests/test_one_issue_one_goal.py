@@ -38,15 +38,32 @@ async def _create(svc, tmp_path, gid, issues=(1,)):
     return await svc.create_goal(gid, project_id="p", workspace_dir=str(tmp_path), repo_url=REPO, issues=list(issues))
 
 
-async def test_two_creates_across_the_await_start_one_goal_and_keep_its_claim(tmp_path, claim_calls):
+@pytest.mark.parametrize("ids", [("a", "b"), ("a", "a")])
+async def test_two_creates_across_the_await_start_one_goal_and_keep_its_claim(tmp_path, claim_calls, ids):
     svc, store, gate = _service(tmp_path)
-    both = asyncio.gather(_create(svc, tmp_path, "a"), _create(svc, tmp_path, "b"), return_exceptions=True)
+    both = asyncio.gather(_create(svc, tmp_path, ids[0]), _create(svc, tmp_path, ids[1]), return_exceptions=True)
     await asyncio.sleep(0)
     gate.set()
     results = await both
     assert sum(isinstance(r, IssueHeld) for r in results) == 1 and sum(isinstance(r, dict) for r in results) == 1
     assert [g.issues for g in store.list_goals(open_only=True)] == [[1]]
     assert ("release", 1) not in claim_calls  # the loser never clears the winner's claim
+
+
+async def test_a_failed_create_gives_back_only_the_claims_no_open_goal_holds(claim_calls):
+    issues = [gh.Issue(n, "t", "", "open", ("ready",)) for n in (1, 2)]
+    claim_calls.refuse_on = 2
+
+    def create():
+        raise AssertionError("a refused claim never reaches create")
+
+    with pytest.raises(RuntimeError, match="could not claim"):
+        await claim.create_claimed(REPO, issues, create, held=lambda n: n == 1)  # the winner holds #1
+    assert claim_calls == [("claim", 1), ("claim", 2)]  # nothing released: #1 is the winner's, #2 never claimed
+    claim_calls.clear()
+    with pytest.raises(RuntimeError, match="could not claim"):
+        await claim.create_claimed(REPO, issues, create, held=lambda n: False)
+    assert claim_calls == [("claim", 1), ("claim", 2), ("release", 1)]
 
 
 async def test_the_claim_is_set_on_the_issue_before_the_goal_exists_and_cleared_when_it_closes(tmp_path, claim_calls):

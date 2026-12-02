@@ -194,17 +194,18 @@ def _block_real_docker(monkeypatch):
 @pytest.fixture(autouse=True)
 def claim_calls(monkeypatch):
     """The claim label's GitHub writes (#1065) are stubbed suite-wide; the list records
-    ``("claim" | "release", issue)`` in order. A test that needs a refusal flips ``.refuse``."""
+    ``("claim" | "release", issue)`` in order. A test that needs a refusal flips ``.refuse`` (all) or sets ``.refuse_on`` (one issue)."""
     from devclaw import claim
 
     class Calls(list):
         refuse = False
+        refuse_on = None
 
     calls = Calls()
 
     async def claim_issue(repo_url, number):
         calls.append(("claim", number))
-        return not calls.refuse
+        return not (calls.refuse or number == calls.refuse_on)
 
     async def release_issue(repo_url, number):
         calls.append(("release", number))

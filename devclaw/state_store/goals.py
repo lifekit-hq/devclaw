@@ -41,6 +41,10 @@ class GoalsMixin:
         parent_repo, parent_number = parent_issue if parent_issue else (None, None)
         with self._lock:
             with self.transaction():  # type: ignore[attr-defined]  # the goal row and its issue keys, or neither
+                held = [int(n) for n in issues if self._db.execute(
+                    "SELECT 1 FROM goal_issues WHERE repo_url = ? AND issue = ?", (repo_url or "", int(n))).fetchone()]
+                if held:
+                    raise IssueHeld(repo_url, held)
                 self._db.execute(
                     "INSERT INTO goals (id, project_id, workspace_dir, repo_url, objective, "
                     "issues_json, branch, created_at, size, plan_state, parent_issue_repo, "
@@ -50,10 +54,6 @@ class GoalsMixin:
                      plan_state, parent_repo,
                      int(parent_number) if parent_number is not None else None),
                 )
-                held = [int(n) for n in issues if self._db.execute(
-                    "SELECT 1 FROM goal_issues WHERE repo_url = ? AND issue = ?", (repo_url or "", int(n))).fetchone()]
-                if held:
-                    raise IssueHeld(repo_url, held)
                 self._db.executemany("INSERT INTO goal_issues (repo_url, issue, goal_id) VALUES (?, ?, ?)",
                                      [(repo_url or "", int(n), id) for n in dict.fromkeys(issues)])
         goal = self.get_goal(id)
