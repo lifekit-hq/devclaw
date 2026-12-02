@@ -175,7 +175,8 @@ identity (the `X-Auth-Request-Email` the sso forwardAuth sets), written only by
 judgment.
 `GET /api/goals/<id>/graph` (`plan/graph.py`) reads a planned goal's graph live from
 GitHub — parent, sub-issue nodes with labels and PR, `blocked_by` edges — and
-stores nothing. The final planning round also posts the drafted sub-issue graph on the parent as one
+stores nothing; the console's goal page draws it as a task graph for a goal with a
+parent issue (`frontend/src/app/goals/goal-graph.component.ts`). The final planning round also posts the drafted sub-issue graph on the parent as one
 `devclaw:plan_graph` comment (`plan/draft.py`, lint-clean or never written); `GET /api/goals/<id>/plan`,
 `POST …/plan/reply` and `POST …/plan/approve` (`server/routes/plan.py`) serve the round and graph, post the
 owner's reply on the parent, and call `plan.approve`. `tests/test_goal_layer_stays_readable.py` fails the build
