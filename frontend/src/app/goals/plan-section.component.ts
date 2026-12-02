@@ -23,6 +23,7 @@ import {SectionComponent} from '../shared/section.component';
     SectionComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {class: 'contents'},
   template: `
     @if (plan(); as p) {
       <dc-section heading="Planning">
