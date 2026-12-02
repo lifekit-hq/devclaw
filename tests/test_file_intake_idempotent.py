@@ -27,9 +27,15 @@ class FakeForge:
         fields = {k: v for k, v in (x.split("=", 1) for x in a if "=" in x and not x.startswith("repos/"))}
         if "/labels" in route:
             return 0, "{}"
+        if route.endswith("/comments") or "/comments?" in route:
+            n = int(re.search(r"issues/(\d+)/comments", route).group(1))
+            page = int(re.search(r"&page=(\d+)", route).group(1))
+            mine = [{"body": t} for u, m, t in self.comments if m == n and u.endswith(slug)]
+            return 0, json.dumps(mine[(page - 1) * 100:page * 100])
         if "-X" in a and "PATCH" in a:
             n = int(route.rsplit("/", 1)[1])
-            next(i for i in self.issues[slug] if i["number"] == n)["body"] = fields["body"]
+            next(i for i in self.issues[slug] if i["number"] == n).update(
+                {k: v for k, v in fields.items() if k in ("body", "state", "state_reason")})
             return 0, "{}"
         if "-X" in a and "POST" in a:
             n = len(self.issues.setdefault(slug, [])) + 1
@@ -98,6 +104,57 @@ async def test_a_concurrent_double_call_files_one_issue_counted_twice(forge):
     a, b = await asyncio.gather(_file(fp="x"), _file(fp="x"))
     assert len(forge.issues["o/r"]) == 1
     assert sorted(r["count"] for r in (a, b)) == [1, 2]
+
+
+async def test_a_double_filing_across_two_processes_leaves_one_open_issue_with_count_two(forge):
+    # Two instances share only the forge: separate lock tables, so both pass the
+    # "no open issue" check before either creates.
+    async def other_process():
+        return await intake.file_intake_in("o/r", "build timed out after 90s", "from the other instance", "x")
+
+    intake._locks.clear()
+    a = asyncio.ensure_future(_file(fp="x"))
+    await asyncio.sleep(0)
+    saved = dict(intake._locks)
+    intake._locks.clear()  # the second process has its own lock table
+    b = asyncio.ensure_future(other_process())
+    a, b = await asyncio.gather(a, b)
+    assert saved  # the first call did take its (separate) lock
+    issues = forge.issues["o/r"]
+    assert [i["state"] for i in issues] == ["open", "closed"]
+    assert "count=2" in issues[0]["body"] and "**Occurrences:** 2" in issues[0]["body"]
+    assert sorted(r["count"] for r in (a, b)) == [1, 2] and {r["number"] for r in (a, b)} == {1}
+    assert any(n == 2 and "Duplicate of #1" in t for _, n, t in forge.comments)
+
+
+async def test_three_racing_processes_leave_one_open_issue_counted_three(forge):
+    # Separate lock tables (three instances) sharing only the forge. The count is
+    # derived from the occurrence comments, so no read-then-write loses one.
+    tasks = []
+    for who in ("a", "b", "c"):
+        intake._locks.clear()
+        tasks.append(asyncio.ensure_future(intake.file_intake_in("o/r", "t", f"from {who}", "x")))
+        await asyncio.sleep(0)
+    results = await asyncio.gather(*tasks)
+    issues = forge.issues["o/r"]
+    opened = [i for i in issues if i["state"] == "open"]
+    assert [i["number"] for i in opened] == [1]
+    assert "count=3" in opened[0]["body"] and "**Occurrences:** 3" in opened[0]["body"]
+    assert {r["number"] for r in results} == {1} and max(r["count"] for r in results) == 3
+    assert sum(1 for _, n, t in forge.comments if n == 1 and t.startswith(intake._OCCURRENCE_MARK)) == 2
+
+
+async def test_a_repeat_counts_onto_the_lowest_open_issue_and_cites_the_real_predecessor(forge):
+    await _file(fp="x")
+    await _file(fp="x", body="dup")
+    forge.issues["o/r"].append({"number": 2, "state": "open", "title": "t", "body": "",
+                                "html_url": "u", "labels": ["intake:x"]})
+    again = await _file(fp="x", body="third")
+    assert again["number"] == 1 and again["count"] == 3
+    forge.issues["o/r"][0]["state"] = "closed"
+    forge.issues["o/r"][1].update(state="closed", state_reason="not_planned")
+    nxt = await _file(fp="x")
+    assert nxt["created"] and "#1." in forge.issues["o/r"][-1]["body"]
 
 
 # --- the envelope and the receipt (tinyspec file-intake-envelope) -------------
