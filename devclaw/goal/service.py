@@ -16,6 +16,7 @@ from ..engine.practices import size_of
 from ..engine.workspace import remove_goal_checkout
 from ..state_store import Goal, StateStore, _now_ms
 from . import self_deploy as _self_deploy
+from ..loom.outbox import OutboxNotifier
 from .notify import HttpNotifier, Notifier, NullNotifier
 from .prompts import review_brief, session_brief
 from .tick import SPAWNING, TickContext, tick_goal
@@ -31,7 +32,7 @@ class GoalService:
         self._registry = project_registry
         if notifier is None:
             url = _config.goal_notify_url()
-            notifier = HttpNotifier(url) if url else NullNotifier()
+            notifier = OutboxNotifier(HttpNotifier(url), store) if url else NullNotifier()
         if world_reader is None:
             from ..probes import green_credentials
             world_reader = WorldReader(credentials=green_credentials)
@@ -102,6 +103,8 @@ class GoalService:
         a goal's world moved."""
         self.last_tick_at_ms = _now_ms()
         outcomes: dict[str, str] = {}
+        if isinstance(self._ctx.notifier, OutboxNotifier):
+            await self._ctx.notifier.flush()  # pings the relay refused earlier
         await self._pause_ping()
         by_project: dict[str, list[Goal]] = {}
         for g in (x for x in self._store.list_goals(open_only=True) if x.parent_issue_number is None):  # plan goals: devclaw/plan
