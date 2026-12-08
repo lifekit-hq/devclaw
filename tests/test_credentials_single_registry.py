@@ -73,7 +73,7 @@ def test_registry_is_the_boot_guard_and_the_session_env(monkeypatch) -> None:
 
 
 @pytest.mark.parametrize("var", [
-    "DEVCLAW_TOKEN", "DEVCLAW_GOAL_NOTIFY_URL", "GH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+    "DEVCLAW_TOKEN", "DEVCLAW_GOAL_NOTIFY_URL", "DEVCLAW_DECIDE_RELAY", "GH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
 ])
 def test_host_only_secret_never_reaches_the_session_or_its_verify(monkeypatch, tmp_path, var) -> None:
     """The worktree is not a sandbox, so the env strip is the boundary: the
@@ -92,7 +92,7 @@ def test_host_only_secret_never_reaches_the_session_or_its_verify(monkeypatch, t
     assert var not in names
 
 
-@pytest.mark.parametrize("var", ["DEVCLAW_TOKEN", "DEVCLAW_GOAL_NOTIFY_URL"])
+@pytest.mark.parametrize("var", ["DEVCLAW_TOKEN", "DEVCLAW_GOAL_NOTIFY_URL", "DEVCLAW_DECIDE_RELAY"])
 def test_a_host_only_optional_secret_never_moves_the_fingerprint(var) -> None:
     """Setting or rotating the MCP token or the notify URL must not wake every
     open goal: the world fingerprint's credential set ignores them."""

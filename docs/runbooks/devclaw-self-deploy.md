@@ -76,6 +76,24 @@ two externally-declared seams: the `lifekit-shared` network and the
   2026-09-03 a hand recreate after an env-file edit resolved both to blank,
   the instance reported healthy for ~20h on the revocable mounted login, and a
   worker burned a session on an `npm ci` 401 before a project-wide hold fired.
+- **The fleet-policy relay key** (#1064, optional): goal stops are filed with
+  fleet-policy `decide` through the kit-relay `devclaw` sender
+  (lifekit-stack#727). Create the key as lifekit-stack's kit-relay runbook
+  ("devclaw's key") says — `/srv/lifekit-secrets/devclaw-relay/` holding
+  `id_ed25519`, a pinned `known_hosts` and an `ssh_config` whose `Host relay`
+  points at `host.docker.internal`, readable by the container user — with the
+  authorized_keys line
+  `restrict,command="/usr/local/libexec/kit-relay devclaw",from="172.16.0.0/12" <pubkey>`.
+  Then add `DEVCLAW_RELAY_DIR=/srv/lifekit-secrets/devclaw-relay` to
+  `/srv/devclaw/.env` and redeploy; the fragment mounts it read-only at
+  `/run/lifekit/devclaw-relay` and points `DEVCLAW_DECIDE_RELAY` at its
+  `ssh_config`. Unset, every stop pings the owner as before. Check: replay a
+  blocked goal on the shakedown project and read the newest `p16.jsonl` line —
+  actor `devclaw`, with rows. The key sits in the container that runs
+  sessions, and sessions run as the same user: a session can read the
+  mounted key and file `decide` calls or self records as actor `devclaw`.
+  Stripping `DEVCLAW_DECIDE_RELAY` from a session's env hides only the path;
+  the forced command limits the key to `decide`.
 - The box's Prometheus (lifekit-stack) can reach `devclaw-mcp:8000/metrics`
   over `lifekit-shared` — that scrape is the dead-man watcher since the
   ops-agent was retired (tinyspec `deadman-metrics`, 2026-09-06); the

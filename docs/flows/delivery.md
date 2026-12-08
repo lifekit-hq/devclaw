@@ -10,9 +10,11 @@ counts the hand-off only when the branch's newest run carries the session's
 head and passed. Nothing merges mid-flight.
 
 **The verdict of record is the project's CI on the delivered head**, read by
-the tick from `gh pr view` (`devclaw/goal/github.py`). Red → the goal stops
-with the failing job log on the thread; the session already ran what CI runs,
-so a red CI is an environment gap, not a retry. Conflicting → a changed world;
+the tick from `gh pr view` (`devclaw/goal/github.py`). Red → the failing job
+log is filed with fleet-policy as a fleet fix (M7, M8): a fresh session reads
+it, at most twice since the owner last spoke, then the goal stops with the log
+on the thread (#1064); the session already ran what CI runs, so a red CI is an
+environment gap, not a blind retry. Conflicting → a changed world;
 the next session merges the base branch and resolves.
 
 **The done-gate.** A session's `DONE` line is a proposal. With green CI the
@@ -28,5 +30,7 @@ Refused with readable clauses and no owner question → a fix session whose brie
 lists the unsatisfied clauses, at most two per owner instruction (counted from the
 verdict records on the thread); the third refusal posts one block with what is
 still unsatisfied; a fix session that ends without moving the head posts that block at once. Unreadable (including a review that changed its worktree) or
-a verdict carrying a question → the goal stops with the findings; the owner
-answers with `decide` or a comment mentioning the bot.
+a verdict carrying a question → filed with fleet-policy: an unreadable review
+runs again (M8), a question always stops the goal (a fresh review cannot see a ruling) with the
+findings and the call id; the owner answers with `decide` or a comment
+mentioning the bot.

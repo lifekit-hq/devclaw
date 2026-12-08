@@ -67,11 +67,12 @@ advances once it executes, and which never spawns a coding session:
    labels no open goal holds.
 3. PR merged → close the goal `achieved`.
 4. The last session ended `BLOCKED` and its question is not on the thread yet →
-   post it (a `<!-- devclaw:block -->` record) and ping once.
+   file it with the fleet (below) and, unless the fleet resumes it, post it (a
+   `<!-- devclaw:block -->` record) and ping once.
 5. Blocked — a devclaw stop newer than the owner's last instruction → nothing. A tick that leaves the goal waiting with nothing in flight (CI pending, GitHub unreadable, no worktree to lease) records that as the goal's `stall`.
-6. Red CI on a delivered head, not yet recorded → post the failing logs as a
-   block and ping. Never retried (ruled 2026-09-13: the session already ran
-   what CI runs; a red CI is an environment gap).
+6. Red CI on a delivered head, not yet recorded → file the failing logs with
+   the fleet: a fix session under M7/M8, at most twice, then a block and ping
+   (the session already ran what CI runs; a red CI is an environment gap).
 7. Last exit `INTERRUPTED` → spawn a fresh session of the same kind (a code
    session continues the unfinished work from the goal branch; an interrupted
    review is a review again).
@@ -100,8 +101,25 @@ in it: a session that pushed nothing changed nothing.
 A comment on the issue or PR that mentions `@devclaw` (`DEVCLAW_MENTION`).
 The `decide` tool posts one and records a Decision. Everything devclaw writes
 on a thread carries `<!-- devclaw:<kind> k=v -->` and is a fact, never an
-instruction: `block` (task, head, why — `hard_to_reverse` is the merge wait) and `verdict` (head, task, achieved,
-unreadable).
+instruction: `block` (task, head, why — `hard_to_reverse` is the merge wait), `decided` (why, head, task, call —
+a fleet ruling that resumed a stop) and `verdict` (head, task, achieved, unreadable).
+
+### Stops go to the fleet first (#1064)
+
+Every stop (`_block` in `tick.py`) is filed with fleet-policy `decide` through
+the kit-relay `devclaw` sender (`devclaw/fleet.py`: `ssh -F $DEVCLAW_DECIDE_RELAY
+relay decide <rid>`, a JSON envelope on stdin, one `kit-relay-decide.v1`
+verdict line back), citing the decision-matrix rows it rests on. A red CI, a
+`DONE` without a PR and an unreadable review are a `self` record (M7, M8); a
+`SCOPE_EXCEEDED` excess is a call under `fleet.implementation-choice` (M17, M4);
+a hard-to-reverse merge is a call on boundary H1; a question the contract does
+not settle is a no-row call. `recorded` and `refused-ruled` resume the goal: a
+`decided` record linking the call id, then the session the stop would have
+waited for. At most 2 resumes per stop kind since the owner last spoke; the
+third is filed as a no-row call. A filed call, a refusal, an error or an unset
+relay stops the goal as before, and the ping carries the call id and rows. A
+hard-to-reverse merge and a done-gate question never resume on a ruling (a
+fresh review cannot see the ruling).
 
 ### One session
 
@@ -142,11 +160,14 @@ goal's sessions read it only after an achieved goal. The verdict is posted on th
 (`gh pr merge --squash --match-head-commit <the judged head>`) and closes
 the goal.
 
-The merge has one more rule (#979, `devclaw/goal/blast.py`): at the merge edge
+The merge has one more rule (#979, `classify` in `devclaw/fleet.py`): at the merge edge
 the goal is classified live, with no model call, as `hard` / `wide` /
 `reversible` from the issues' `## Done when` text (migrate, delete, drop table,
 purge, production data …) and the PR's changed paths (`migrations/`,
-`alembic/`, `*.sql`). Only `hard` changes the outcome: it posts a `block`
+`alembic/`, `*.sql`). H1's exceptions (a deletion after a verified result,
+an additive migration with a down step) are not implemented (#1064): every
+deletion or migration word anywhere in the text, and every migration path,
+makes the change `hard`. Only `hard` changes the outcome: it posts a `block`
 record (`why=hard_to_reverse`) and waits for a comment mentioning the bot
 whose whole text is `merge` (`decide(goal, "merge")`), newer than that record
 and written by the account the host's own `gh` credential acts as (the one
@@ -354,8 +375,8 @@ the SAME session with one hand-off prompt: write the contract to an intent
 file, `no-mistakes axi run --intent-file … --skip ci --closes <issue>`, answer
 each gate (fix, approve, or a reviewer question from the contract; anything
 only the owner can settle ends `BLOCKED`). The session never pushes. CI is
-skipped in the pipeline because the tick reads it: a red CI still stops the
-goal with the failing log posted. The engine takes nobody's word for the
+skipped in the pipeline because the tick reads it: a red CI is filed with the
+fleet with the failing log (above). The engine takes nobody's word for the
 outcome: the branch's newest run must carry the session's head and have
 passed, or the row is `INTERRUPTED`. "Carries" is read from `axi status`: the
 head the run was submitted at while it is pre-push, else (once it has pushed or
@@ -386,5 +407,6 @@ devclaw/plan/        lint.py (four checks a drafted sub-issue passes before it i
 devclaw/loom/        limits.py · untrusted.py · outbox.py (a ping the relay refused is kept in `meta` and re-sent at the start of the next tick; at most 50 queued, one dropped after 20 refused attempts)
 devclaw/credentials.py · probes.py · config.py · project_registry.py · doctor/ · cli.py · claim.py (the `devclaw:claimed` label verbs `create_goal` and a goal's close call, #1065) · envelopes.py (read-only `devclaw tasks --json` export of open goals and tasks; each envelope also carries the 0016/0019 item pointers `origin`, `fingerprint` (a SHA-256 of the goal's `last_seen`), `acceptance` (the issue URL whose `## Done when` is the contract), `thread` (the parent issue) and `profile`, each null when unknown, #1061, #1124) · scorecard/ (`devclaw scorecard --since`: devclaw vs firstmate merge rate, issue-to-merge hours, interventions, 14-day reverts, read from merged PRs as a report, never as state; a PR is attributed by its branch prefix only, `goal/` devclaw and `fm/` firstmate, never by a marker quoted in its body, #1096, #1114)
                      · intake.py (autonomous issue intake before each goal sweep, only an executing plan goal's sub-issues unless `DEVCLAW_LEGACY_INTAKE`, #1075)
+                     · fleet.py (files a goal's stop with fleet-policy `decide` through the kit-relay, and the H1 merge-edge `classify`, #1064)
 frontend/            the console: an Angular PWA on @lifekit-hq/ui, built into devclaw/server/console_dist and served at /console
 ```

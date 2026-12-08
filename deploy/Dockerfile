@@ -40,10 +40,11 @@ FROM node:22-trixie
 
 # ---- system deps -----------------------------------------------------------
 # gh: GitHub CLI for the host's GitHub reads + git credential helper.
+# openssh-client: the kit-relay hop a goal's stop is filed through (#1064).
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       python3 python3-venv python3-pip \
-      git curl ca-certificates gnupg \
+      git curl ca-certificates gnupg openssh-client \
  && install -m 0755 -d /etc/apt/keyrings \
  && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
       | gpg --dearmor -o /etc/apt/keyrings/githubcli-archive-keyring.gpg \

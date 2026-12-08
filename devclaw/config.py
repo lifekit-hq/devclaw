@@ -90,6 +90,11 @@ def goal_notify_url() -> str:
     return os.environ.get(_credentials.NOTIFY_URL.var, "")
 
 
+def decide_relay() -> str:
+    """The kit-relay ssh_config a goal's stop is filed through (#1064); empty = off."""
+    return os.environ.get(_credentials.DECIDE_RELAY.var, "")
+
+
 def autonomous_intake() -> bool:
     """Legacy issue intake (#1075, #1084): pick up outside ``ready`` issues as
     goals. Off by default; devclaw builds only the goals its planner creates."""
