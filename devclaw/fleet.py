@@ -37,18 +37,29 @@ _MERGE = re.compile(r"(decide:?\s*)?merge[.!]?", re.I)
 #: verified result (dead code, backup copies, merged branches).
 _ADDITIVE = re.compile(r"\b(add|adds|adding|new|creates?|creating)\b[^.\n]{0,40}\b(tables?|columns?|index(es)?)\b", re.I)
 _DOWN_STEP = re.compile(r"\b(down\s*(step|method|migration|script)|downgrade|rollback|roll\s+back|reversible)\b", re.I)
+_CLAUSE = re.compile(r"\n|;|(?<=[.!?])\s+")
 _VERIFIED_DELETE = re.compile(r"\b(dead\s+code|unused|unreferenced|no\s+longer\s+(used|referenced|called)|backup\s+cop(y|ies)|merged\s+branch(es)?)\b", re.I)
 
 
-def classify(done_when: str, files: "tuple[str, ...]") -> str:
-    """``hard`` / ``wide`` / ``reversible`` from the issues' text and the changed paths."""
+def _additive_with_down_step(clause: str) -> bool:
+    return bool(_ADDITIVE.search(clause) and _DOWN_STEP.search(clause))
+
+
+def _hard_kinds(clause: str) -> "set[str]":
+    """The hard kinds one clause names, less the H1 exceptions that same clause carries."""
     kinds = {"migration" if m.group(1).lower().startswith("migrat") else "deletion" if m.group(1).lower().startswith("delet")
-             else "destructive" for m in _HARD_WORDS.finditer(done_when)}
-    if any(_HARD_FILES.search(f) for f in files):
-        kinds.add("migration")
-    excepted = {k for k, ok in (("migration", _ADDITIVE.search(done_when) and _DOWN_STEP.search(done_when)),
-                                ("deletion", _VERIFIED_DELETE.search(done_when))) if ok}
-    if kinds - excepted:
+             else "destructive" for m in _HARD_WORDS.finditer(clause)}
+    excepted = {k for k, ok in (("migration", _additive_with_down_step(clause)), ("deletion", _VERIFIED_DELETE.search(clause))) if ok}
+    return kinds - excepted
+
+
+def classify(done_when: str, files: "tuple[str, ...]") -> str:
+    """``hard`` / ``wide`` / ``reversible`` from the issues' text and the changed paths. H1's exceptions hold
+    per clause: a migration path is excepted only by a clause that names it and carries the exception."""
+    clauses = [c for c in _CLAUSE.split(done_when) if c.strip()]
+    if any(_hard_kinds(c) for c in clauses) or any(
+            _HARD_FILES.search(f) and not any((f in c or f.rsplit("/", 1)[-1] in c) and _additive_with_down_step(c) for c in clauses)
+            for f in files):
         return "hard"
     return "wide" if _WIDE.search(done_when) or any(_WIDE.search(f) for f in files) else "reversible"
 

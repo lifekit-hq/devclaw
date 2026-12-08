@@ -90,8 +90,10 @@ two externally-declared seams: the `lifekit-shared` network and the
   `ssh_config`. Unset, every stop pings the owner as before. Check: replay a
   blocked goal on the shakedown project and read the newest `p16.jsonl` line —
   actor `devclaw`, with rows. The key sits in the container that runs
-  sessions; the credential strip keeps the variable out of a session's env,
-  and the forced command limits the key to `decide`.
+  sessions, and sessions run as the same user: a session can read the
+  mounted key and file `decide` calls or self records as actor `devclaw`.
+  Stripping `DEVCLAW_DECIDE_RELAY` from a session's env hides only the path;
+  the forced command limits the key to `decide`.
 - The box's Prometheus (lifekit-stack) can reach `devclaw-mcp:8000/metrics`
   over `lifekit-shared` — that scrape is the dead-man watcher since the
   ops-agent was retired (tinyspec `deadman-metrics`, 2026-09-06); the

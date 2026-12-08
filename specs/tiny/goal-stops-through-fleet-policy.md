@@ -35,7 +35,8 @@
     the ping.
 - The H1 merge-edge classification moves out of `goal/blast.py` into
   `fleet.py` and honours H1's exceptions: an additive migration with a down
-  step, and a deletion after a verified result.
+  step, and a deletion after a verified result, each per clause (a migration
+  path only when the excepting clause names the file).
 
 ## Decisions
 

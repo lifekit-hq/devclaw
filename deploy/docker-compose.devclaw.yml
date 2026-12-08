@@ -156,6 +156,8 @@ services:
       - ${LIFEKIT_GITCONFIG:-/home/lifekit/.gitconfig}:/home/node/.gitconfig:ro
       # devclaw's kit-relay key dir (id_ed25519, pinned known_hosts, ssh_config):
       # the lifekit-stack runbook's "devclaw's key". Unset = /dev/null = off.
+      # Sessions run as this same user and can read the key (and file decide
+      # calls as actor devclaw); the env strip hides only the path.
       - ${DEVCLAW_RELAY_DIR:-/dev/null}:/run/lifekit/devclaw-relay:ro
     # The kit-relay's ssh_config dials host.docker.internal (the host's sshd).
     extra_hosts:

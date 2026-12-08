@@ -419,7 +419,7 @@ async def test_the_scope_gate_fails_closed_before_any_review_runs(harness):
      ("tests/test_legacy_snapshot.py", "docs/legacy.md")),
     # H1's exceptions (#1064): an additive migration with a down step, and a
     # deletion after a verified result, are not hard to reverse
-    ("## Done when\n- a migration adds a nullable `nickname` column to users, with a down step",
+    ("## Done when\n- the migration 0004_add_nickname.sql adds a nullable `nickname` column to users, with a down step",
      ("db/migrations/0004_add_nickname.sql",)),
     ("## Done when\n- the dead code in devclaw/legacy/v1.py is deleted", ("devclaw/legacy/v1.py",)),
 ])
@@ -458,6 +458,11 @@ async def test_an_achieved_verdict_merges_and_closes(harness, body, files):
     ("## Done when\n- a migration adds a nullable column to users", ("db/migrations/0004.sql",)),
     ("## Done when\n- a migration adds a column with a down step and DROP TABLE legacy", ("db/migrations/0004.sql",)),
     ("## Done when\n- the dead code is deleted from the production database", ()),
+    # an exception excepts only its own clause, and a migration path only when that clause names it
+    ("## Done when\n- add an index on users.email\n- migrate payments to remove the legacy column, with a rollback script",
+     ("db/migrations/0005.sql",)),
+    ("## Done when\n- delete the inactive customer rows from the database\n- remove the unused helper", ()),
+    ("## Done when\n- adds a new table for audit with a down migration", ("db/migrations/0006_drop_users.sql",)),
 ])
 async def test_a_hard_to_reverse_change_never_merges_without_the_owners_merge(harness, body, files):
     """Issue 979, fail-closed: an achieved verdict on a migration/deletion/data
@@ -553,6 +558,16 @@ async def test_an_unreadable_or_questioning_verdict_stops_the_goal(harness, outp
     assert len(_sessions(store, goal.id)) == 2
     answered = FakeWorld(pr=GREEN, comments=[record, _comment(31, 5, "@devclaw keep going")])
     assert await tick_goal(store.get_goal(goal.id), ctx(answered)) == "spawned"
+
+
+@pytest.mark.parametrize("output", ["Looks good to me.", '```json\n{"achieved": false, "clauses": [{"clause": "c", "satisfied": false, "evidence": "x"}], "question": "which?"}\n```'])
+async def test_a_ruled_review_stop_resumes_with_a_fresh_review(harness, output):
+    """#1064: a fleet ruling on an unreadable or questioning verdict reviews the head again; a
+    work session would end DONE on the same head and leave the goal idle with nobody asked."""
+    store, queue, rec, goal, ctx = harness
+    await _reviewed(store, goal, ctx, output)
+    assert await tick_goal(goal, ctx(FakeWorld(pr=GREEN), FakeFleet("refused-ruled"))) == "gate"
+    assert _sessions(store, goal.id)[0].kind == "review_repository" and rec.pings == []
 
 
 @pytest.mark.parametrize("exit_", [EXIT_DONE, "NOTHING", "DELIVERED"])

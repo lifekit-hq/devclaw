@@ -165,7 +165,9 @@ the goal is classified live, with no model call, as `hard` / `wide` /
 purge, production data …) and the PR's changed paths (`migrations/`,
 `alembic/`, `*.sql`), minus H1's exceptions (#1064): an additive migration
 with a down step, and a deletion after a verified result (dead code, unused,
-backup copies, merged branches). Only `hard` changes the outcome: it posts a `block`
+backup copies, merged branches), each held per clause: an exception excepts
+only the clause that carries it, and a migration path only when that clause
+names the file. Only `hard` changes the outcome: it posts a `block`
 record (`why=hard_to_reverse`) and waits for a comment mentioning the bot
 whose whole text is `merge` (`decide(goal, "merge")`), newer than that record
 and written by the account the host's own `gh` credential acts as (the one
