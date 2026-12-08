@@ -66,3 +66,4 @@ every v1 spec is a superseded row in `specs/README.md`.
 - **The product narrative** — [`../README.md`](../README.md).
 - **The design** — [`../specs/046-devclaw-v2/spec.md`](../specs/046-devclaw-v2/spec.md).
 - **Worker-layer skills** — `devclaw/skills/` (the one home; the engine prepends them to the session prompt).
+- **The session's data contract** — `devclaw/data-contract.md` (what a session reads, writes and never touches, checked by lifekit-stack's actor-contracts gate).
