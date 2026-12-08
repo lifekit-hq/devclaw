@@ -466,6 +466,12 @@ async def test_an_achieved_verdict_merges_and_closes(harness, body, files):
     # a deletion of data is never a verified-result deletion, whatever word qualifies it
     ("## Done when\n- delete unused customer accounts older than two years", ()),
     ("## Done when\n- the nightly job deletes unreferenced uploads from the bucket", ()),
+    # an exception is bound to its own object: a verified-result phrase beside data, or a
+    # down step beside a data move, excepts nothing
+    ("## Done when\n- delete the legacy_sessions table and the dead code that wrote to it", ()),
+    ("## Done when\n- delete stale user rows and their backup copies", ()),
+    ("## Done when\n- migrate: add a new table orders_archive and move old orders into it, with a rollback", ()),
+    ("## Done when\n- the migration 0006_drop_users.sql adds a new table with a down step", ("db/migrations/0006_drop_users.sql",)),
 ])
 async def test_a_hard_to_reverse_change_never_merges_without_the_owners_merge(harness, body, files):
     """Issue 979, fail-closed: an achieved verdict on a migration/deletion/data
