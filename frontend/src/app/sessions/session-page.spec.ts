@@ -46,6 +46,15 @@ async function settle(fixture: ComponentFixture<SessionPageComponent>, ms = 0): 
   fixture.detectChanges();
 }
 
+/** Opens the collapsed event log: the page renders no event rows until asked. */
+async function showEvents(fixture: ComponentFixture<SessionPageComponent>): Promise<void> {
+  const button = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button')).find(
+    b => b.textContent?.includes('show events')
+  );
+  button?.click();
+  await settle(fixture);
+}
+
 describe('session page weight', () => {
   let fixture: ComponentFixture<SessionPageComponent>;
   let http: HttpTestingController;
@@ -76,6 +85,10 @@ describe('session page weight', () => {
     expect(req.request.params.get('limit')).toBe('100');
     req.flush({events: [ASSISTANT], count: 1, nextCursor: 1});
     await settle(fixture);
+    // The page opens on the record: no event row is rendered until the log is shown.
+    expect(el().querySelector('details')).toBeNull();
+    expect(el().textContent).not.toContain('Reading the issue.');
+    await showEvents(fixture);
   });
 
   it('asks for the next 100 events when loading more', () => {
@@ -93,11 +106,12 @@ describe('session page weight', () => {
     expect(el().textContent).not.toContain('"model"');
     expect(el().querySelector('[title*="model"]')).toBeNull();
     expect(el().querySelector('pre[aria-label="Event payload"]')).toBeNull();
+    // A closed row is its <details> and <summary> only: 100 rows stay a few hundred elements.
+    const row = el().querySelector('details') as HTMLDetailsElement;
+    expect(row.querySelectorAll('*').length).toBe(1);
 
-    const toggle = Array.from(el().querySelectorAll('button')).find(b =>
-      b.textContent?.includes('show payload')
-    );
-    toggle?.click();
+    row.open = true;
+    row.dispatchEvent(new Event('toggle'));
     await settle(fixture);
 
     const payload = el().querySelector('pre[aria-label="Event payload"]');
@@ -162,6 +176,7 @@ describe('session page liveness', () => {
       nextCursor: null,
     });
     await settle(fixture);
+    await showEvents(fixture);
     expect(el().textContent).toContain('Reading the issue.');
     expect(el().textContent).toContain('second event');
   });
@@ -194,6 +209,7 @@ describe('session page liveness', () => {
       .expectOne(r => r.url === `/tasks/${ID}/events.json`)
       .flush({events: [ASSISTANT], count: 1, nextCursor: null});
     await settle(fixture);
+    await showEvents(fixture);
     expect(el().textContent).not.toContain('Could not read the events');
     expect(el().textContent).toContain('Reading the issue.');
   });

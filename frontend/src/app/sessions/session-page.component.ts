@@ -15,7 +15,6 @@ import {
   AsyncStateComponent,
   ButtonComponent,
   CheckboxComponent,
-  ListItemRowComponent,
   PageComponent,
   TagComponent,
 } from '@lifekit-hq/ui';
@@ -141,7 +140,6 @@ function absent(value: unknown): boolean {
     ButtonComponent,
     CheckboxComponent,
     JsonPipe,
-    ListItemRowComponent,
     PageComponent,
     RouterLink,
     SectionComponent,
@@ -304,37 +302,47 @@ function absent(value: unknown): boolean {
                   </div>
                 </div>
               }
-              @for (e of events(); track e.id) {
-                <div class="border-b border-border-default last:border-b-0">
-                  <cmn-list-item-row [label]="e.type" [sublabel]="eventLine(e)" />
-                  <div class="px-cmn-4 pb-cmn-2">
-                    <cmn-button
-                      [attr.aria-expanded]="isOpen(e.id)"
-                      (clicked)="toggle(e.id)"
-                      variant="secondary"
-                      >{{ isOpen(e.id) ? 'hide payload' : 'show payload' }}</cmn-button
-                    >
-                    @if (isOpen(e.id)) {
-                      <pre
-                        class="cmn-code-block cmn-code-block--bare dc-code-capped mt-cmn-1"
-                        role="group"
-                        aria-label="Event payload"
-                        tabindex="0"
-                        >{{ payload(e) }}</pre>
-                    }
-                  </div>
-                </div>
-              } @empty {
-                @if (!eventsError()) {
-                  <p class="px-cmn-4 py-cmn-3 text-cmn-sm text-text-secondary">not recorded</p>
-                }
-              }
-              @if (cursor()) {
-                <div class="border-t border-border-default p-cmn-3">
-                  <cmn-button [loading]="loadingMore()" (clicked)="more()" variant="secondary"
-                    >load more</cmn-button
+              @if (events().length && !eventsShown()) {
+                <div class="p-cmn-3">
+                  <cmn-button (clicked)="eventsShown.set(true)" variant="secondary"
+                    >show events</cmn-button
                   >
                 </div>
+              } @else {
+                @for (e of events(); track e.id) {
+                  <details
+                    #row
+                    (toggle)="setOpen(e.id, row.open)"
+                    class="border-b border-border-default last:border-b-0"
+                  >
+                    <summary
+                      class="cursor-pointer truncate px-cmn-4 py-cmn-3 font-mono text-cmn-xs text-text-secondary transition-colors duration-cmn-short ease-cmn-standard hover:bg-surface-hover focus-visible:shadow-cmn-focus-inset focus-visible:outline-none"
+                    >
+                      {{ eventLine(e) }}
+                    </summary>
+                    @if (isOpen(e.id)) {
+                      <div class="px-cmn-4 pb-cmn-2">
+                        <pre
+                          class="cmn-code-block cmn-code-block--bare dc-code-capped"
+                          role="group"
+                          aria-label="Event payload"
+                          tabindex="0"
+                          >{{ payload(e) }}</pre>
+                      </div>
+                    }
+                  </details>
+                } @empty {
+                  @if (!eventsError()) {
+                    <p class="px-cmn-4 py-cmn-3 text-cmn-sm text-text-secondary">not recorded</p>
+                  }
+                }
+                @if (cursor()) {
+                  <div class="border-t border-border-default p-cmn-3">
+                    <cmn-button [loading]="loadingMore()" (clicked)="more()" variant="secondary"
+                      >load more</cmn-button
+                    >
+                  </div>
+                }
               }
             </dc-section>
           </div>
@@ -393,6 +401,8 @@ export class SessionPageComponent {
   protected readonly eventsError = signal<string | null>(null);
   protected readonly cursor = signal<number | null>(null);
   protected readonly loadingMore = signal(false);
+  /** The event rows render only once asked for: the page opens on the record, not the log. */
+  protected readonly eventsShown = signal(false);
   protected readonly exitVariant = exitVariant;
   protected readonly ago = ago;
   protected readonly utcSecond = utcSecond;
@@ -465,11 +475,17 @@ export class SessionPageComponent {
     return this.open().has(id);
   }
 
-  protected toggle(id: number): void {
+  /** Follows the row's native disclosure: only an open row renders its payload. */
+  protected setOpen(id: number, open: boolean): void {
+    if (open === this.isOpen(id)) {
+      return;
+    }
     this.open.update(o => {
       const next = new Set(o);
-      if (!next.delete(id)) {
+      if (open) {
         next.add(id);
+      } else {
+        next.delete(id);
       }
       return next;
     });
@@ -479,8 +495,9 @@ export class SessionPageComponent {
     return prettyPayload(e.payloadJson);
   }
 
+  /** The row's one line: type, time, source and what happened — plain text, no per-row markup. */
   protected eventLine(e: TaskEvent): string {
-    return [utcSecond(e.ts), e.source, payloadSummary(e)].filter(Boolean).join(' · ');
+    return [e.type, utcSecond(e.ts), e.source, payloadSummary(e)].filter(Boolean).join(' · ');
   }
 
   protected more(): void {
