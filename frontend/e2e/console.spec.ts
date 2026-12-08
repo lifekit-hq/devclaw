@@ -198,7 +198,12 @@ test('a session page shows its exit, parts and events', async ({page}) => {
   await expect(page.getByRole('heading', {level: 1})).toContainText('Session');
   await expect(page.getByRole('region', {name: 'Exit'})).toContainText('DELIVERED');
   await expect(page.getByRole('region', {name: 'Delivery'})).toContainText('devclaw/g-blocked');
-  await expect(page.getByRole('region', {name: 'Events'})).toContainText('session_exit');
+  const events = page.getByRole('region', {name: 'Events'});
+  const showEvents = events.getByRole('button', {name: 'show events'});
+  await expect(showEvents).toBeVisible();
+  await expect(events).not.toContainText('session_exit');
+  await showEvents.click();
+  await expect(events).toContainText('session_exit');
 });
 
 test('a session opened directly still has a way up', async ({page}) => {
