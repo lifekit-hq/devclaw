@@ -463,6 +463,9 @@ async def test_an_achieved_verdict_merges_and_closes(harness, body, files):
      ("db/migrations/0005.sql",)),
     ("## Done when\n- delete the inactive customer rows from the database\n- remove the unused helper", ()),
     ("## Done when\n- adds a new table for audit with a down migration", ("db/migrations/0006_drop_users.sql",)),
+    # a deletion of data is never a verified-result deletion, whatever word qualifies it
+    ("## Done when\n- delete unused customer accounts older than two years", ()),
+    ("## Done when\n- the nightly job deletes unreferenced uploads from the bucket", ()),
 ])
 async def test_a_hard_to_reverse_change_never_merges_without_the_owners_merge(harness, body, files):
     """Issue 979, fail-closed: an achieved verdict on a migration/deletion/data
@@ -560,14 +563,21 @@ async def test_an_unreadable_or_questioning_verdict_stops_the_goal(harness, outp
     assert await tick_goal(store.get_goal(goal.id), ctx(answered)) == "spawned"
 
 
-@pytest.mark.parametrize("output", ["Looks good to me.", '```json\n{"achieved": false, "clauses": [{"clause": "c", "satisfied": false, "evidence": "x"}], "question": "which?"}\n```'])
-async def test_a_ruled_review_stop_resumes_with_a_fresh_review(harness, output):
-    """#1064: a fleet ruling on an unreadable or questioning verdict reviews the head again; a
-    work session would end DONE on the same head and leave the goal idle with nobody asked."""
+async def test_a_ruled_unreadable_review_resumes_with_a_fresh_review(harness):
+    """#1064: a fleet ruling on an unreadable verdict reviews the head again; a done-gate
+    question stops for the owner even on a ruling, since a fresh review cannot see it."""
     store, queue, rec, goal, ctx = harness
-    await _reviewed(store, goal, ctx, output)
+    await _reviewed(store, goal, ctx, "Looks good to me.")
     assert await tick_goal(goal, ctx(FakeWorld(pr=GREEN), FakeFleet("refused-ruled"))) == "gate"
     assert _sessions(store, goal.id)[0].kind == "review_repository" and rec.pings == []
+
+
+async def test_a_ruled_done_gate_question_still_reaches_the_owner(harness):
+    store, queue, rec, goal, ctx = harness
+    question = '```json\n{"achieved": false, "clauses": [{"clause": "c", "satisfied": false, "evidence": "x"}], "question": "which?"}\n```'
+    await _reviewed(store, goal, ctx, question)
+    assert await tick_goal(goal, ctx(FakeWorld(pr=GREEN), FakeFleet("refused-ruled"))) == "blocked"
+    assert len(_sessions(store, goal.id)) == 2 and "which?" in rec.pings[-1] and "devclaw:decided" not in rec.comments[-1][1]
 
 
 @pytest.mark.parametrize("exit_", [EXIT_DONE, "NOTHING", "DELIVERED"])

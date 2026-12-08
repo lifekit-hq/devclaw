@@ -48,7 +48,8 @@
   - A boundary call on H1, which never resumes on a ruling: a hard-to-reverse
     merge.
   - A no-row call naming the rows looked at: everything else (a session
-    question, a done-gate question, a refusal after the fix rounds).
+    question, a done-gate question, a refusal after the fix rounds). A done-gate
+    question never resumes on a ruling: a fresh review cannot see it.
 - **Bounded:**
   - At most `FIX_ROUNDS` (2) fleet resumes per stop kind since the owner last
     spoke, counted from the `decided` records on the thread (pillar 5, the

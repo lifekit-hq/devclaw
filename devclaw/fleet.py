@@ -34,11 +34,11 @@ _WIDE = re.compile(r"\b(schema|shared|public\s+api)\b|(^|/)(schema|shared|common
 _MERGE = re.compile(r"(decide:?\s*)?merge[.!]?", re.I)
 #: H1's exceptions (system/decision-matrix.md#H1): an additive migration (a new
 #: table, column or index) that carries a down step, and a deletion after a
-#: verified result (dead code, backup copies, merged branches).
+#: verified result (dead code, unused code, backup copies, merged branches), never data.
 _ADDITIVE = re.compile(r"\b(add|adds|adding|new|creates?|creating)\b[^.\n]{0,40}\b(tables?|columns?|index(es)?)\b", re.I)
 _DOWN_STEP = re.compile(r"\b(down\s*(step|method|migration|script)|downgrade|rollback|roll\s+back|reversible)\b", re.I)
 _CLAUSE = re.compile(r"\n|;|(?<=[.!?])\s+")
-_VERIFIED_DELETE = re.compile(r"\b(dead\s+code|unused|unreferenced|no\s+longer\s+(used|referenced|called)|backup\s+cop(y|ies)|merged\s+branch(es)?)\b", re.I)
+_VERIFIED_DELETE = re.compile(r"\b(dead\s+code|(unused|unreferenced)\s+(code|helpers?|functions?|methods?|modules?|files?|imports?|class(es)?)|backup\s+cop(y|ies)|merged\s+branch(es)?)\b", re.I)
 
 
 def _additive_with_down_step(clause: str) -> bool:

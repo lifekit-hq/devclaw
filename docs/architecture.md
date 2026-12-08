@@ -118,7 +118,8 @@ not settle is a no-row call. `recorded` and `refused-ruled` resume the goal: a
 waited for. At most 2 resumes per stop kind since the owner last spoke; the
 third is filed as a no-row call. A filed call, a refusal, an error or an unset
 relay stops the goal as before, and the ping carries the call id and rows. A
-hard-to-reverse merge never resumes on a ruling.
+hard-to-reverse merge and a done-gate question never resume on a ruling (a
+fresh review cannot see the ruling).
 
 ### One session
 
@@ -164,8 +165,8 @@ the goal is classified live, with no model call, as `hard` / `wide` /
 `reversible` from the issues' `## Done when` text (migrate, delete, drop table,
 purge, production data …) and the PR's changed paths (`migrations/`,
 `alembic/`, `*.sql`), minus H1's exceptions (#1064): an additive migration
-with a down step, and a deletion after a verified result (dead code, unused,
-backup copies, merged branches), each held per clause: an exception excepts
+with a down step, and a deletion after a verified result (dead code, unused code,
+backup copies, merged branches; never data), each held per clause: an exception excepts
 only the clause that carries it, and a migration path only when that clause
 names the file. Only `hard` changes the outcome: it posts a `block`
 record (`why=hard_to_reverse`) and waits for a comment mentioning the bot

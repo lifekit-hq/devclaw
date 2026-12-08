@@ -253,7 +253,7 @@ async def _settle_review(ctx: TickContext, goal: Goal, world: World, review: Tas
         if not _donegate.fixable(verdict):
             if verdict.unreadable:
                 return await _block(ctx, goal, world, task_id=review.id, head=head, kind="done-gate unreadable", text=verdict.raw_error, resume=("review_repository", "gate"))
-            return await _block(ctx, goal, world, task_id=review.id, head=head, kind="done-gate question", text=verdict.question or verdict.summary, resume=("review_repository", "gate"))
+            return await _block(ctx, goal, world, task_id=review.id, head=head, kind="done-gate question", text=verdict.question or verdict.summary, resume=None)
         # a NOT-achieved verdict is work: a fix session from its unsatisfied clauses, FIX_ROUNDS times, then one block
         world, clauses = await ctx.world.read(goal), _donegate.unsatisfied(verdict)  # the read carries the new record
         if world.fix_rounds() > FIX_ROUNDS:

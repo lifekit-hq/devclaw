@@ -31,6 +31,6 @@ lists the unsatisfied clauses, at most two per owner instruction (counted from t
 verdict records on the thread); the third refusal posts one block with what is
 still unsatisfied; a fix session that ends without moving the head posts that block at once. Unreadable (including a review that changed its worktree) or
 a verdict carrying a question → filed with fleet-policy: an unreadable review
-runs again (M8), a question the contract does not settle stops the goal with the
+runs again (M8), a question always stops the goal (a fresh review cannot see a ruling) with the
 findings and the call id; the owner answers with `decide` or a comment
 mentioning the bot.
