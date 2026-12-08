@@ -33,7 +33,7 @@ _HARD_WORDS = re.compile(r"\b(migrat\w*|delet\w*|drop\s+(table|column|index|data
 _HARD_FILES = re.compile(r"(^|/)(migrations?|alembic)/|\.sql$", re.I)
 _WIDE = re.compile(r"\b(schema|shared|public\s+api)\b|(^|/)(schema|shared|common|utils?)[/.]", re.I)
 _MERGE = re.compile(r"(decide:?\s*)?merge[.!]?", re.I)
-_CLAUSE = re.compile(r"\n|;|(?<=[.!?])\s+")
+_CLAUSE = re.compile(r"\n(?=(?:[-*+]|\d+[.)])\s)|\n\s*\n")
 #: H1's one exception here (system/decision-matrix.md#H1): a clause whose whole text deletes a verified result
 #: (dead code, backup copies, merged branches) and nothing else. Every migration word or path stays hard. In doubt: hard.
 _VERIFIED_DELETE = re.compile(r"[-*\s]*delete\s+(the\s+)?(dead\s+code|backup\s+copies|merged\s+branches)\.?", re.I)
@@ -41,7 +41,8 @@ _VERIFIED_DELETE = re.compile(r"[-*\s]*delete\s+(the\s+)?(dead\s+code|backup\s+c
 
 def classify(done_when: str, files: "tuple[str, ...]") -> str:
     """``hard`` / ``wide`` / ``reversible`` from the issues' text and the changed paths. A clause is excepted from
-    ``hard`` only when its whole text is a verified-result deletion; a migration path is always hard."""
+    ``hard`` only when its whole text is a verified-result deletion; a clause ends only where an unindented list item
+    or a blank line starts. A migration path is always hard."""
     clauses = [c for c in _CLAUSE.split(done_when) if c.strip()]
     if any(_HARD_WORDS.search(c) and not _VERIFIED_DELETE.fullmatch(c.strip()) for c in clauses) or any(
             _HARD_FILES.search(f) for f in files):

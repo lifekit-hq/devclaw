@@ -165,7 +165,8 @@ the goal is classified live, with no model call, as `hard` / `wide` /
 `reversible` from the issues' `## Done when` text (migrate, delete, drop table,
 purge, production data …) and the PR's changed paths (`migrations/`,
 `alembic/`, `*.sql`), minus H1's one exception here (#1064): a clause whose
-whole text deletes the dead code, the backup copies or the merged branches.
+whole text deletes the dead code, the backup copies or the merged branches
+(a clause ends only where an unindented list item or a blank line starts).
 Every migration word and every migration path stays hard, an additive
 migration with a down step included. In doubt the change is `hard`. Only `hard` changes the outcome: it posts a `block`
 record (`why=hard_to_reverse`) and waits for a comment mentioning the bot

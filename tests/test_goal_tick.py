@@ -471,6 +471,10 @@ async def test_an_achieved_verdict_merges_and_closes(harness, body, files):
     ("## Done when\n- delete the legacy_sessions table and the dead code that wrote to it", ()),
     ("## Done when\n- delete stale user rows and their backup copies", ()),
     ("## Done when\n- delete the dead code with its legacy_sessions table", ()),
+    # a clause ends only at a new list item or a blank line: a sentence, a ';' or a wrapped line stays in it
+    ("## Done when\n- delete the dead code. Also the customer records older than two years.", ()),
+    ("## Done when\n- delete the backup copies; and the users table too", ()),
+    ("## Done when\n- delete the merged branches\n and the customer rows they referenced", ()),
 ])
 async def test_a_hard_to_reverse_change_never_merges_without_the_owners_merge(harness, body, files):
     """Issue 979, fail-closed: an achieved verdict on a migration/deletion/data

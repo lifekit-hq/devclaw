@@ -36,7 +36,9 @@
 - The H1 merge-edge classification moves out of `goal/blast.py` into
   `fleet.py` and honours H1's verified-result deletion: a clause whose whole
   text deletes the dead code, the backup copies or the merged branches is not
-  hard. Every migration word and every migration path stays hard, an additive
+  hard. A clause ends only where an unindented list item or a blank line
+  starts, so a same-line sentence or a wrapped line stays in the clause and
+  keeps it hard. Every migration word and every migration path stays hard, an additive
   migration with a down step included (narrowed by the firstmate ruling, M6).
   In doubt the change is hard.
 
