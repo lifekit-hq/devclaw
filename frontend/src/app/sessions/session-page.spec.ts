@@ -93,11 +93,12 @@ describe('session page weight', () => {
     expect(el().textContent).not.toContain('"model"');
     expect(el().querySelector('[title*="model"]')).toBeNull();
     expect(el().querySelector('pre[aria-label="Event payload"]')).toBeNull();
+    // A closed row is its <details> and <summary> only: 100 rows stay a few hundred elements.
+    const row = el().querySelector('details') as HTMLDetailsElement;
+    expect(row.querySelectorAll('*').length).toBe(1);
 
-    const toggle = Array.from(el().querySelectorAll('button')).find(b =>
-      b.textContent?.includes('show payload')
-    );
-    toggle?.click();
+    row.open = true;
+    row.dispatchEvent(new Event('toggle'));
     await settle(fixture);
 
     const payload = el().querySelector('pre[aria-label="Event payload"]');
