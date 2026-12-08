@@ -34,10 +34,10 @@
   - Anything else blocks as before, with the call id and rows in the block and
     the ping.
 - The H1 merge-edge classification moves out of `goal/blast.py` into
-  `fleet.py` and honours H1's exceptions: an additive migration with a down
-  step, and a deletion after a verified result, each bound to its own object
-  (a purely additive migration clause; a deletion whose one object is the
-  verified result; a migration path only when such a clause names the file).
+  `fleet.py` and honours H1's verified-result deletion: a clause whose whole
+  text deletes the dead code, the backup copies or the merged branches is not
+  hard. Every migration word and every migration path stays hard, an additive
+  migration with a down step included (narrowed by the firstmate ruling, M6).
   In doubt the change is hard.
 
 ## Decisions
@@ -78,7 +78,7 @@
 
 ## Tasks
 
-- [x] `devclaw/fleet.py`: classify with H1's exceptions, envelope, decide, Ruling
+- [x] `devclaw/fleet.py`: classify with H1's verified-result deletion, envelope, decide, Ruling
 - [x] `_block`: file, resume on a ruling (bounded), else block with the call line
 - [x] `World.blocked` counts a `decided` record; `World.decided(why)`
 - [x] The scope gate skips a head the fleet ruled on
@@ -106,7 +106,8 @@
   goal is `fleet.implementation-choice`.
 - Only a boundary, conflict or no-row verdict pings the owner, with the call id
   and rows.
-- `blast` "hard" honours H1's exceptions.
+- `blast` "hard" honours H1's verified-result deletion; the additive-migration
+  exception was dropped by ruling, so every migration waits for the owner.
 - On the server, a blocked goal replayed on the shakedown project leaves a
   `p16.jsonl` line with actor `devclaw` and rows. This is the operator step in
   the self-deploy runbook.

@@ -417,11 +417,10 @@ async def test_the_scope_gate_fails_closed_before_any_review_runs(harness):
     # so it merges on the verdict alone and never asks the owner to decide
     ("## Done when\n- the suite no longer ships the retired snapshot fixtures",
      ("tests/test_legacy_snapshot.py", "docs/legacy.md")),
-    # H1's exceptions (#1064): an additive migration with a down step, and a
-    # deletion after a verified result, are not hard to reverse
-    ("## Done when\n- the migration 0004_add_nickname.sql adds a nullable `nickname` column to users, with a down step",
-     ("db/migrations/0004_add_nickname.sql",)),
-    ("## Done when\n- the dead code in devclaw/legacy/v1.py is deleted", ("devclaw/legacy/v1.py",)),
+    # H1's exception (#1064): a clause that only deletes a verified result is not hard to reverse
+    ("## Done when\n- delete the backup copies", ()),
+    ("## Done when\n- delete the merged branches", ()),
+    ("## Done when\n- delete the dead code", ("devclaw/legacy/v1.py",)),
 ])
 async def test_an_achieved_verdict_merges_and_closes(harness, body, files):
     store, queue, rec, goal, ctx = harness
@@ -454,24 +453,24 @@ async def test_an_achieved_verdict_merges_and_closes(harness, body, files):
     ("## Done when\n- the retired devclaw/legacy/v1.py handler is deleted", ("devclaw/legacy/v1.py",)),
     ("## Done when\n- the orphaned rows are gone: DROP TABLE legacy_sessions", ()),
     ("## Done when\n- /health returns 200", ("db/teardown.sql",)),
-    # an exception covers only what it names: no down step, or a destructive step beside it
+    # every migration stays hard, an additive one with a down step included
     ("## Done when\n- a migration adds a nullable column to users", ("db/migrations/0004.sql",)),
+    ("## Done when\n- the migration 0004_add_nickname.sql adds a nullable `nickname` column to users, with a down step",
+     ("db/migrations/0004_add_nickname.sql",)),
     ("## Done when\n- a migration adds a column with a down step and DROP TABLE legacy", ("db/migrations/0004.sql",)),
-    ("## Done when\n- the dead code is deleted from the production database", ()),
-    # an exception excepts only its own clause, and a migration path only when that clause names it
+    ("## Done when\n- migrate: add a new table orders_archive and move old orders into it, with a rollback", ()),
+    ("## Done when\n- migrate: add a new table orders_archive and insert old orders into it, with a rollback", ()),
+    ("## Done when\n- migrate: add a new column status and populate it from orders, with a down step", ()),
     ("## Done when\n- add an index on users.email\n- migrate payments to remove the legacy column, with a rollback script",
      ("db/migrations/0005.sql",)),
+    # a deletion is excepted only when its whole clause deletes a verified result
+    ("## Done when\n- the dead code is deleted from the production database", ()),
     ("## Done when\n- delete the inactive customer rows from the database\n- remove the unused helper", ()),
-    ("## Done when\n- adds a new table for audit with a down migration", ("db/migrations/0006_drop_users.sql",)),
-    # a deletion of data is never a verified-result deletion, whatever word qualifies it
     ("## Done when\n- delete unused customer accounts older than two years", ()),
     ("## Done when\n- the nightly job deletes unreferenced uploads from the bucket", ()),
-    # an exception is bound to its own object: a verified-result phrase beside data, or a
-    # down step beside a data move, excepts nothing
     ("## Done when\n- delete the legacy_sessions table and the dead code that wrote to it", ()),
     ("## Done when\n- delete stale user rows and their backup copies", ()),
-    ("## Done when\n- migrate: add a new table orders_archive and move old orders into it, with a rollback", ()),
-    ("## Done when\n- the migration 0006_drop_users.sql adds a new table with a down step", ("db/migrations/0006_drop_users.sql",)),
+    ("## Done when\n- delete the dead code with its legacy_sessions table", ()),
 ])
 async def test_a_hard_to_reverse_change_never_merges_without_the_owners_merge(harness, body, files):
     """Issue 979, fail-closed: an achieved verdict on a migration/deletion/data

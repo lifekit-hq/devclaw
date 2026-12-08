@@ -8,8 +8,8 @@ record or a ruling resumes the goal; only a filed call (a hard boundary, a
 row conflict, no row) reaches the owner. No relay configured, or a relay that
 fails, is the old behaviour: the goal stops and the owner is pinged.
 
-Also here: the merge-edge blast radius (#979), with H1's exceptions — the
-matrix row the hard-to-reverse merge wait rests on.
+Also here: the merge-edge blast radius (#979), with H1's verified-result
+deletion exception — the matrix row the hard-to-reverse merge wait rests on.
 
 Imports only config: the goal layer calls it, it never calls back.
 """
@@ -17,6 +17,7 @@ Imports only config: the goal layer calls it, it never calls back.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import re
@@ -32,44 +33,18 @@ _HARD_WORDS = re.compile(r"\b(migrat\w*|delet\w*|drop\s+(table|column|index|data
 _HARD_FILES = re.compile(r"(^|/)(migrations?|alembic)/|\.sql$", re.I)
 _WIDE = re.compile(r"\b(schema|shared|public\s+api)\b|(^|/)(schema|shared|common|utils?)[/.]", re.I)
 _MERGE = re.compile(r"(decide:?\s*)?merge[.!]?", re.I)
-#: H1's exceptions (system/decision-matrix.md#H1), each bound to its own object: a purely additive migration
-#: (a new table, column or index, no other change) that carries a down step, and a deletion whose one object is
-#: a verified result (dead code, unused code, backup copies, merged branches), never data. In doubt: hard.
-_ADDITIVE = re.compile(r"\b(add|adds|adding|new|creates?|creating)\b[^.\n]{0,40}\b(tables?|columns?|index(es)?)\b", re.I)
-_DOWN_STEP = re.compile(r"\b(down\s*(step|method|migration|script)|downgrade|rollback|roll\s+back|reversible)\b", re.I)
 _CLAUSE = re.compile(r"\n|;|(?<=[.!?])\s+")
-_CHANGE_VERB = re.compile(r"(?<![a-z])(drop|remov|renam|delet|alter|backfill|truncat|purg|destroy|replac|updat|convert|cop(y|ie)|chang)\w*"
-                          r"|(?<![a-z])(mov|wip)(e|es|ed|ing)\b", re.I)
-_LIST = re.compile(r",|&|\b(and|or|plus|as\s+well\s+as|along\s+with|together\s+with)\b", re.I)
-_VERIFIED = r"(dead\s+code|(unused|unreferenced)\s+(code|helpers?|functions?|methods?|modules?|imports?|class(es)?)|backup\s+cop(y|ies)|merged\s+branch(es)?)"
-_VERIFIED_DELETE = re.compile(rf"[-*\s]*(delet\w*\s+((the|all)\s+)?{_VERIFIED}\b.*|((the|all)\s+)?{_VERIFIED}\b.*?\b(is|are|was|were|gets?|got|be|been)\s+deleted\b.*)", re.I)
-
-
-def _additive_with_down_step(clause: str) -> bool:
-    return bool(_ADDITIVE.search(clause) and _DOWN_STEP.search(clause) and not _CHANGE_VERB.search(clause))
-
-
-def _verified_deletion(clause: str) -> bool:
-    return bool(_VERIFIED_DELETE.fullmatch(clause.strip()) and not _LIST.search(clause) and len(_CHANGE_VERB.findall(clause)) == 1)
-
-
-def _hard_kinds(clause: str) -> "set[str]":
-    """The hard kinds one clause names, less the H1 exceptions bound to that clause's one object."""
-    kinds = {"migration" if m.group(1).lower().startswith("migrat") else "deletion" if m.group(1).lower().startswith("delet")
-             else "destructive" for m in _HARD_WORDS.finditer(clause)}
-    excepted = {k for k, ok in (("migration", _additive_with_down_step(clause)), ("deletion", _verified_deletion(clause))) if ok}
-    return kinds - excepted
+#: H1's one exception here (system/decision-matrix.md#H1): a clause whose whole text deletes a verified result
+#: (dead code, backup copies, merged branches) and nothing else. Every migration word or path stays hard. In doubt: hard.
+_VERIFIED_DELETE = re.compile(r"[-*\s]*delete\s+(the\s+)?(dead\s+code|backup\s+copies|merged\s+branches)\.?", re.I)
 
 
 def classify(done_when: str, files: "tuple[str, ...]") -> str:
-    """``hard`` / ``wide`` / ``reversible`` from the issues' text and the changed paths. H1's exceptions hold
-    per clause: a migration path is excepted only by a clause that names it and carries the exception, never when
-    its own file name carries a change verb."""
+    """``hard`` / ``wide`` / ``reversible`` from the issues' text and the changed paths. A clause is excepted from
+    ``hard`` only when its whole text is a verified-result deletion; a migration path is always hard."""
     clauses = [c for c in _CLAUSE.split(done_when) if c.strip()]
-    if any(_hard_kinds(c) for c in clauses) or any(
-            _HARD_FILES.search(f) and (_CHANGE_VERB.search(f.rsplit("/", 1)[-1]) or not any(
-                (f in c or f.rsplit("/", 1)[-1] in c) and _additive_with_down_step(c) for c in clauses))
-            for f in files):
+    if any(_HARD_WORDS.search(c) and not _VERIFIED_DELETE.fullmatch(c.strip()) for c in clauses) or any(
+            _HARD_FILES.search(f) for f in files):
         return "hard"
     return "wide" if _WIDE.search(done_when) or any(_WIDE.search(f) for f in files) else "reversible"
 
@@ -159,8 +134,13 @@ async def decide(goal_id: str, why: str, *, seq: int, text: str, url: str, head:
         proc = await asyncio.create_subprocess_exec("ssh", "-F", cfg, "relay", "decide", rid, stdin=asyncio.subprocess.PIPE,
                                                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         out, err = await asyncio.wait_for(proc.communicate(body), timeout=_RELAY_TIMEOUT_S)
-    except (OSError, asyncio.TimeoutError) as exc:
-        return Ruling("error", rid, detail=f"the relay did not answer: {exc or 'timeout'}")
+    except OSError as exc:
+        return Ruling("error", rid, detail=f"the relay did not answer: {exc}")
+    except asyncio.TimeoutError:
+        with contextlib.suppress(ProcessLookupError):
+            proc.kill()
+        await proc.wait()
+        return Ruling("error", rid, detail="the relay did not answer: timeout")
     v = _last_json(out.decode("utf-8", "replace"))
     if v is None or v.get("verdict") not in ("filed", "recorded", "refused-ruled", "refused-repeat", "refused", "error"):
         why_not = err.decode("utf-8", "replace").strip().splitlines()[-1:] or [f"exit {proc.returncode}"]
