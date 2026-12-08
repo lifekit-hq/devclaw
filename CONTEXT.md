@@ -43,16 +43,16 @@ The review session's validated JSON: achieved only when every clause is satisfie
 The owner's answer on a goal, recorded in `decisions` and posted as a comment mentioning the bot (`@devclaw`, `DEVCLAW_MENTION`) via the `decide` tool. Its `comment_url` is the record; the stored text is a display-only copy, and the console shows the comment's live body while the goal is open. It is the owner's one channel: the owner acts only on decisions.
 
 **Record**:
-A marked comment devclaw writes on a thread, `<!-- devclaw:<kind> k=v -->`, of kind `block`, `verdict`, `scope` or `intake`. A record is a fact, never an instruction.
+A marked comment devclaw writes on a thread, `<!-- devclaw:<kind> k=v -->`, of kind `block`, `decided`, `verdict`, `scope` or `intake`. A record is a fact, never an instruction.
 
 **Block**:
-A record saying why a goal stopped (session blocked, red CI after a green verify, `hard_to_reverse`, DONE without a PR) with its question. A blocked goal releases its project lane; only a newer owner comment or `decide` wakes it.
+A record saying why a goal stopped (session blocked, red CI after a green verify, `hard_to_reverse`, DONE without a PR) with its question. Every stop is first filed with fleet-policy `decide` (`devclaw/fleet.py`); a self record or a ruling resumes the goal with a `decided` record instead of a block, at most twice per kind since the owner last spoke. A blocked goal releases its project lane; only a newer owner comment or `decide` wakes it.
 
 **Scope gate**:
 The check before review that every file in the PR's diff is named by the goal's issues or owner comments. An unnamed file posts a `scope` record and spawns one correction session; a second excess stops the goal with `SCOPE_EXCEEDED`.
 
 **Hard-to-reverse**:
-The merge-edge classification (`hard` / `wide` / `reversible`, `devclaw/goal/blast.py`) computed live from the issues' text and changed paths. Only `hard` changes the outcome: the merge waits for the owner to answer `merge`.
+The merge-edge classification (`hard` / `wide` / `reversible`, `classify` in `devclaw/fleet.py`) computed live from the issues' text and changed paths, minus H1's exceptions (an additive migration with a down step, a deletion after a verified result). Only `hard` changes the outcome: the merge waits for the owner to answer `merge`.
 
 **Worktree**:
 The treehouse worktree leased to a goal at its first spawn and returned on close. It isolates one goal's branch from another's; it is not a sandbox.
@@ -81,7 +81,7 @@ The Angular PWA served at `/console` that reads the same state as the MCP tools 
 - Each **Tick** reads the **World**, compares its **Fingerprint** with the goal's `last_seen`, and spawns a **Session** only if it differs.
 - A **Session** is recorded as a **Task**, runs in the goal's **Worktree**, runs **Verify**, and ends with an **Exit**.
 - A `DONE` **Exit** with green CI passes the **Scope gate**, then a **Review session** whose **Verdict** the **Done-gate** validates; an achieved verdict squash-merges and closes the **Goal**.
-- A failed gate or a `BLOCKED` **Exit** posts a **Block** **Record**; only a **Decision** (or a newer owner comment) wakes the goal.
+- A failed gate or a `BLOCKED` **Exit** is filed with the fleet; unless a ruling resumes the goal it posts a **Block** **Record**, and only a **Decision** (or a newer owner comment) wakes the goal.
 - A **Usage pause** or **Operator hold** stops the queue from dispatching any new **Session**; **Ticks** still run and the **Goal** rows are untouched.
 
 ## Flagged ambiguities

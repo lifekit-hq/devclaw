@@ -87,8 +87,8 @@ goals only through `GoalService.create_goal`.
   is derived by the session from the project's workflows on its first run; the
   engine hands a red run back to the same session over `--resume`
   (`DEVCLAW_VERIFY_ROUNDS`).
-  A red CI on a delivered head is therefore an environment gap: the goal stops,
-  never retries (ruled 2026-09-13).
+  A red CI on a delivered head is therefore an environment gap: it is filed
+  with fleet-policy and comes back as a bounded fleet fix, never a blind retry (#1064).
 - **The first run on a repository leaves a manifest, in git.** `.devclaw/verify`
   (how it verifies) and `.devclaw/workflow.md` (how it plans, builds and ships)
   are derived from the repository itself and must be TRACKED when the session
@@ -107,8 +107,11 @@ goals only through `GoalService.create_goal`.
   layer writes goals, decisions and `last_seen` and submits tasks inside one
   store transaction. GitHub carries everything else: devclaw's own records on a
   thread are marked `<!-- devclaw:<kind> … -->` and are never instructions.
-- **No blind retries.** A red CI stops the goal with the fact posted on the
-  thread. A NOT-achieved done-gate verdict gets a bounded correction round
+- **No blind retries.** Every stop is filed with fleet-policy `decide` through
+  the kit-relay (`devclaw/fleet.py`, #1064): a self record or a ruling resumes
+  the goal with a `decided` record linking the call (at most 2 per stop kind since
+  the owner last spoke); a filed call, a refusal or an unreachable relay stops it
+  with the fact posted and the call id and rows in the ping. A NOT-achieved done-gate verdict gets a bounded correction round
   whose brief is that verdict's unmet clauses (at most 2 since the owner last
   spoke), then the goal stops with the fact posted; a blocked goal releases its project lane; only a newer
   comment mentioning the bot (or `decide`) wakes it. `INTERRUPTED` (stream

@@ -45,9 +45,11 @@ a host gate; the pre-PR review, test and lint gates are no-mistakes' (#953).
 ### VII. No retries — fix the system, not the attempt
 The sandbox runs what CI runs before a session ends (`.devclaw/verify`, derived
 by the session, fed back on red). A red CI on a delivered head is an
-environment gap; a done-gate refusal is a contract disagreement. Both stop the
-goal with the fact on the thread; neither is retried. A blocked goal releases
-its project lane. Only a newer instruction from the owner wakes it.
+environment gap; a done-gate refusal is a contract disagreement. Each stop is
+filed with fleet-policy `decide` (#1064): a self record or a ruling resumes the
+goal a bounded number of times, anything else stops it with the fact on the
+thread; nothing is retried blind. A blocked goal releases its project lane.
+Only a newer instruction from the owner wakes it.
 
 ### VIII. OAuth only, model-agnostic worker
 Cognition is `claude` over Pro/Max OAuth; metered keys are stripped at every
@@ -69,7 +71,9 @@ bundle refuses to run. Usage limits pause-and-resume with the work snapshotted.
   autonomous-operation invariant; the ratchet is symmetric.
 - Branch per change; squash merges; the PR's own CI is the verdict before merge.
 
-**Version**: 3.0.0 | **Ratified**: 2026-08-13 | **Last Amended**: 2026-09-13
-(3.0.0 — rewritten for spec 046: the v1 principles on typed mechanical blocks,
+**Version**: 3.1.0 | **Ratified**: 2026-08-13 | **Last Amended**: 2026-12-08
+(3.1.0 — VII: a stop is filed with fleet-policy `decide` first and a self
+record or a ruling resumes the goal a bounded number of times, #1064.
+3.0.0 — rewritten for spec 046: the v1 principles on typed mechanical blocks,
 strictness dials, admission lint and Problem timeboxes are superseded; the
 eight pillars replace them. Prior versions: `git show v1.2.0:.specify/memory/constitution.md`.)

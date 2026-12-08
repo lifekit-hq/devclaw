@@ -43,8 +43,12 @@ class World:
 
     @property
     def blocked(self) -> bool:
-        """Blocked = a devclaw stop newer than the owner's last instruction."""
-        return self.last_block_id > self.last_instruction_id
+        """Blocked = a devclaw stop newer than the owner's last instruction and the fleet's last ruling."""
+        return self.last_block_id > max([self.last_instruction_id] + [c.id for c in self.records("decided")])
+
+    def decided(self, why: str) -> list[_gh.Comment]:
+        """Fleet rulings that resumed a ``why`` stop since the owner last spoke (#1064): the thread is the counter."""
+        return [c for c in self.records("decided") if c.field("why") == why and c.id > self.last_instruction_id]
 
     def fix_rounds(self) -> int:
         """Refusals a fix session answered since the owner last spoke: the thread is the counter."""

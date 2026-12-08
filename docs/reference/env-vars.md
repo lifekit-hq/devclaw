@@ -68,5 +68,6 @@ vars always win over `.env`.
 | `DEVCLAW_INTAKE_PER_PROJECT` | `2` | Cap on open legacy-intake goals per project |
 | `DEVCLAW_GRAPH_PARALLEL` | `2` | Ready sub-issues of one planned graph in flight at once |
 | `DEVCLAW_GOAL_NOTIFY_URL` | — | Where owner pings go (`{"text": ...}` POST; the notify relay). A ping the relay refuses is kept and re-sent at the start of the next tick |
+| `DEVCLAW_DECIDE_RELAY` | — | Path of the ssh_config for devclaw's kit-relay key (lifekit-stack#727). Set and present: every goal stop is filed with `fleet-policy decide` as actor `devclaw` with its matrix rows; a self record or a ruling resumes the goal, only a filed call pings the owner (#1064). Unset or missing: every stop pings the owner |
 | `DEVCLAW_SELF_REPO` | — | `owner/name` of devclaw's own repo — the self-deploy target |
 | `DEVCLAW_DEPLOY_QUIESCENCE_S` | `21600` | How long a pending self-deploy waits for no session to run before it expires |

@@ -316,8 +316,9 @@ HANDOFF_PROMPT = (
     "4. Answer each gate with `no-mistakes axi respond`: `--action fix` a finding that needs a "
     "change, approve one that needs none, and approve one that only says a contract clause is "
     "not met yet when this session is DELIVERED. Answer a reviewer question with "
-    "`no-mistakes axi answer` when the contract settles it. A finding or question only the "
-    "owner can settle ends this session BLOCKED with it as the question.\n"
+    "`no-mistakes axi answer` when the contract settles it. A finding or question the "
+    "contract does not settle ends this session BLOCKED with it as the question; devclaw files it "
+    "with the fleet's decision policy.\n"
     "5. When the run reports its outcome, end your final message with your exit line again."
 )
 _STATUS_KEY_RE = re.compile(r'^( *)([A-Za-z_][A-Za-z0-9_]*)(?:\[\d+\](?:\{[^}]*\})?)?:[ \t]*(.*?)[ \t]*$')

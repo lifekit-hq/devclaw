@@ -3,7 +3,8 @@
 Driven with a fake world reader, a stub engine that never runs, and a
 recording comment/merge seam. The number of task rows submitted IS the
 quota assertion: an unchanged world spawns nothing, a blocked goal spawns
-nothing, a red CI stops with the fact and is never retried."""
+nothing, a red CI stops with the fact and is never retried blind — only a fleet
+ruling resumes it, a bounded number of times (#1064)."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ import json
 
 import pytest
 
+from devclaw import fleet
 from devclaw.goal import github as gh
 from devclaw.goal.donegate import parse_verdict, scope_extras
 from devclaw.goal.service import GoalService
@@ -110,9 +112,10 @@ def harness(tmp_path):
     goal = store.create_goal(id="g1", project_id="p", workspace_dir=str(ws), repo_url=REPO,
                              objective="o", issues=[1], branch="goal/g1")
 
-    def ctx(world: FakeWorld) -> TickContext:
+    def ctx(world: FakeWorld, decide=None) -> TickContext:
         return TickContext(store=store, queue=queue, world=world.reader(), notifier=rec,
-                           post_comment=rec.post_comment, merge=rec.merge, lease=_lease_in_place)
+                           post_comment=rec.post_comment, merge=rec.merge, lease=_lease_in_place,
+                           **({"decide": decide} if decide else {}))
 
     return store, queue, rec, goal, ctx
 
@@ -209,6 +212,88 @@ async def test_a_red_ci_on_a_delivered_head_stops_and_is_never_retried(harness):
     for _ in range(3):
         assert await tick_goal(goal, ctx(world)) == "blocked"
     assert len(_sessions(store, goal.id)) == 1 and len(rec.comments) == 1
+
+
+class FakeFleet:
+    """``fleet.decide`` answering every stop with one verdict, recording what was filed."""
+
+    def __init__(self, verdict):
+        self.verdict, self.calls = verdict, []
+
+    async def __call__(self, goal_id, why, **kw):
+        self.calls.append((why, kw))
+        return fleet.Ruling(self.verdict, fleet.request_id(goal_id, why, kw["seq"]), "M7,M8", "x")
+
+
+RED = gh.PrFacts("open", 5, "u", "abc123", ci="red", ci_detail="1 failing: tests",
+                 failing_names=("tests",), failing_logs=(("tests", "FAILED test_x"),))
+
+
+async def _delivered(store, goal, ctx):
+    await tick_goal(goal, ctx(FakeWorld()))
+    t = _sessions(store, goal.id)[0]
+    store.claim_pending(t.id)
+    store.mark_done(t.id, "{}", pr_url="u", exit=EXIT_DELIVERED, exit_detail="x")
+    return t
+
+
+@pytest.mark.parametrize("verdict, resumes", [
+    ("recorded", True), ("refused-ruled", True), ("filed", False), ("refused-repeat", False), ("refused", False), ("error", False), ("off", False),
+])
+async def test_a_stop_reaches_the_owner_only_when_the_fleet_files_it(harness, verdict, resumes):
+    """#1064: every stop is filed with fleet-policy decide. A self record or a
+    ruling resumes the goal with the record linked on the thread and no ping; a
+    filed call, a refusal, a failed or absent relay stops it — one ping naming
+    the call and its rows, nothing spawned."""
+    store, queue, rec, goal, ctx = harness
+    await _delivered(store, goal, ctx)
+    decide = FakeFleet(verdict)
+    rid = "dc-g1-red_CI_after_a_green_local_verify-0"
+    outcome = await tick_goal(goal, ctx(FakeWorld(pr=RED), decide))
+    assert [c[0] for c in decide.calls] == ["red_CI_after_a_green_local_verify"]
+    if resumes:
+        assert outcome == "resumed" and rec.pings == [] and len(_sessions(store, goal.id)) == 2
+        assert "devclaw:decided" in rec.comments[0][1] and f"call={rid}" in rec.comments[0][1]
+    else:
+        assert outcome == "blocked" and len(rec.pings) == 1 and len(_sessions(store, goal.id)) == 1
+        assert "devclaw:block" in rec.comments[0][1]
+        assert verdict == "off" or (rid in rec.pings[0] and "M7,M8" in rec.pings[0])
+
+
+async def test_fleet_resumes_are_bounded_then_the_owner_is_asked(harness):
+    """No blind retries (#1064): after FIX_ROUNDS fleet resumes of one stop since
+    the owner last spoke, the stop is filed as a call and the goal waits for him."""
+    store, queue, rec, goal, ctx = harness
+    t = await _delivered(store, goal, ctx)
+    resumed = [_comment(20 + i, 5, "d", "decided", why="red_CI_after_a_green_local_verify", head=f"h{i}", task=t.id, call="x")
+               for i in range(2)]
+    decide = FakeFleet("recorded")
+    assert await tick_goal(goal, ctx(FakeWorld(pr=RED, comments=resumed), decide)) == "blocked"
+    assert decide.calls[0][1]["again"] == 2 and len(rec.pings) == 1 and len(_sessions(store, goal.id)) == 1
+    spoke = [*resumed, _comment(30, 5, "@devclaw try once more")]
+    assert await tick_goal(goal, ctx(FakeWorld(pr=RED, comments=spoke), decide)) == "resumed"
+    assert decide.calls[1][1]["again"] == 0 and len(_sessions(store, goal.id)) == 2
+
+
+@pytest.mark.parametrize("stdout, code", [
+    ('{"schema":"kit-relay-decide.v1","verdict":"recorded","id":"dc-g1-DONE_without_a_PR-0","rows":["M7","M8"]}', 0),
+    ("", 255), ("kit-relay: refused: bad envelope", 65), ('{"verdict":"maybe"}', 0),
+])
+async def test_only_a_readable_relay_verdict_resumes_a_goal(tmp_path, monkeypatch, stdout, code):
+    """Fail closed (#1064): an ssh failure, a relay refusal or a line that is not
+    a kit-relay-decide.v1 verdict is an ``error`` — the goal stops, never resumes."""
+    cfg, ssh = tmp_path / "ssh_config", tmp_path / "bin" / "ssh"
+    cfg.write_text("Host relay\n")
+    ssh.parent.mkdir()
+    ssh.write_text(f"#!/bin/sh\ncat >/dev/null\necho '{stdout}'\nexit {code}\n")
+    ssh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{ssh.parent}:/usr/bin:/bin")
+    monkeypatch.setenv("DEVCLAW_DECIDE_RELAY", str(cfg))
+    r = await fleet.decide("g1", "DONE_without_a_PR", seq=0, text="t", url="https://github.com/o/r/issues/1")
+    assert r.resumes == (stdout.startswith('{"schema"')) and r.verdict in ("recorded", "error")
+    assert r.rid == "dc-g1-DONE_without_a_PR-0"
+    monkeypatch.delenv("DEVCLAW_DECIDE_RELAY")
+    assert (await fleet.decide("g1", "x", seq=0, text="t", url="")).verdict == "off"
 
 
 async def test_done_with_green_ci_spawns_the_review_session_once(harness):
@@ -332,6 +417,11 @@ async def test_the_scope_gate_fails_closed_before_any_review_runs(harness):
     # so it merges on the verdict alone and never asks the owner to decide
     ("## Done when\n- the suite no longer ships the retired snapshot fixtures",
      ("tests/test_legacy_snapshot.py", "docs/legacy.md")),
+    # H1's exceptions (#1064): an additive migration with a down step, and a
+    # deletion after a verified result, are not hard to reverse
+    ("## Done when\n- a migration adds a nullable `nickname` column to users, with a down step",
+     ("db/migrations/0004_add_nickname.sql",)),
+    ("## Done when\n- the dead code in devclaw/legacy/v1.py is deleted", ("devclaw/legacy/v1.py",)),
 ])
 async def test_an_achieved_verdict_merges_and_closes(harness, body, files):
     store, queue, rec, goal, ctx = harness
@@ -364,6 +454,10 @@ async def test_an_achieved_verdict_merges_and_closes(harness, body, files):
     ("## Done when\n- the retired devclaw/legacy/v1.py handler is deleted", ("devclaw/legacy/v1.py",)),
     ("## Done when\n- the orphaned rows are gone: DROP TABLE legacy_sessions", ()),
     ("## Done when\n- /health returns 200", ("db/teardown.sql",)),
+    # an exception covers only what it names: no down step, or a destructive step beside it
+    ("## Done when\n- a migration adds a nullable column to users", ("db/migrations/0004.sql",)),
+    ("## Done when\n- a migration adds a column with a down step and DROP TABLE legacy", ("db/migrations/0004.sql",)),
+    ("## Done when\n- the dead code is deleted from the production database", ()),
 ])
 async def test_a_hard_to_reverse_change_never_merges_without_the_owners_merge(harness, body, files):
     """Issue 979, fail-closed: an achieved verdict on a migration/deletion/data
@@ -381,8 +475,10 @@ async def test_a_hard_to_reverse_change_never_merges_without_the_owners_merge(ha
     store.claim_pending(review.id)
     verdict = '```json\n{"achieved": true, "clauses": [{"clause": "c", "satisfied": true, "evidence": "x"}]}\n```'
     store.mark_done(review.id, json.dumps({"agent_output": verdict}), exit=EXIT_REVIEW)
-    assert await tick_goal(goal, ctx(FakeWorld(pr=green, issues=issues, files=files))) == "blocked"
+    ruled = FakeFleet("refused-ruled")  # not even a ruling releases a merge across H1 (#1064)
+    assert await tick_goal(goal, ctx(FakeWorld(pr=green, issues=issues, files=files), ruled)) == "blocked"
     assert rec.merges == [] and "why=hard_to_reverse" in rec.comments[-1][1] and "merge" in rec.pings[-1]
+    assert [c[0] for c in ruled.calls] == ["hard_to_reverse"] and len(_sessions(store, goal.id)) == 2
     records = [_comment(30, 5, "v", "verdict", head="abc123", task=review.id, achieved="1", unreadable="0"),
                _comment(31, 5, "b", "block", task="-", head="abc123", why="hard_to_reverse")]
 

@@ -111,8 +111,18 @@ NOTIFY_URL = Credential(
     agent=False,
 )
 
+#: the path of the ssh_config naming devclaw's kit-relay key (lifekit-stack#727):
+#: the key's forced command is ``kit-relay devclaw``, so it can file fleet-policy
+#: decisions as actor ``devclaw`` and nothing else (#1064)
+DECIDE_RELAY = Credential(
+    "DEVCLAW_DECIDE_RELAY",
+    purpose="where a goal's stop is filed: fleet-policy decide through the kit-relay devclaw sender",
+    scope="the kit-relay forced command `kit-relay devclaw` only (decide); unset = every stop pings the owner",
+    agent=False,
+)
+
 #: the registry — the order is the order every hop reports them in
-REGISTRY: tuple[Credential, ...] = (OAUTH_TOKEN, REGISTRY_TOKEN, DELIVERY_TOKEN, MCP_TOKEN, NOTIFY_URL)
+REGISTRY: tuple[Credential, ...] = (OAUTH_TOKEN, REGISTRY_TOKEN, DELIVERY_TOKEN, MCP_TOKEN, NOTIFY_URL, DECIDE_RELAY)
 
 #: metered-billing keys that are actively refused at every hop (constitution I):
 #: stripped by the host before any subprocess

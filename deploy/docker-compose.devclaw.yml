@@ -73,6 +73,11 @@ services:
       # Goal-layer milestone notifications → notify-relay (in the OpenClaw
       # project, reachable over the shared external network by service name).
       DEVCLAW_GOAL_NOTIFY_URL: http://notify-relay:8090/text
+      # A goal's stop is filed with fleet-policy decide through the kit-relay
+      # `devclaw` sender (#1064, lifekit-stack#727). The key dir is bound
+      # below; while DEVCLAW_RELAY_DIR is unset it binds /dev/null, the
+      # ssh_config is absent, and every stop pings the owner as before.
+      DEVCLAW_DECIDE_RELAY: /run/lifekit/devclaw-relay/ssh_config
       # fastmcp >= 3.4 HostOriginGuard: allowlist the docker-network MCP host and
       # the tailnet console host (else 421 / 403 on non-loopback routes).
       FASTMCP_HTTP_ALLOWED_HOSTS: ${FASTMCP_HTTP_ALLOWED_HOSTS:-["devclaw-mcp:8000","lifekit-vps.tail1cb676.ts.net:18791"]}
@@ -149,6 +154,12 @@ services:
       # the credential's one home and `gh` ranks it above any config file, so a
       # second source here could only ever mask the env path being broken.
       - ${LIFEKIT_GITCONFIG:-/home/lifekit/.gitconfig}:/home/node/.gitconfig:ro
+      # devclaw's kit-relay key dir (id_ed25519, pinned known_hosts, ssh_config):
+      # the lifekit-stack runbook's "devclaw's key". Unset = /dev/null = off.
+      - ${DEVCLAW_RELAY_DIR:-/dev/null}:/run/lifekit/devclaw-relay:ro
+    # The kit-relay's ssh_config dials host.docker.internal (the host's sshd).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     cap_drop:
       - NET_RAW
       - NET_ADMIN

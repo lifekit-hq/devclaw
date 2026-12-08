@@ -12,11 +12,11 @@ import sys
 from dataclasses import dataclass
 from typing import Awaitable, Callable, Optional
 
-from .. import claim as _claim, config as _config
+from .. import claim as _claim, config as _config, fleet as _fleet
 from ..engine.workspace import lease_goal_checkout, remove_goal_checkout
 from ..plan.lint import scope_section
 from ..state_store import EXIT_BLOCKED, EXIT_DELIVERED, EXIT_DONE, EXIT_INTERRUPTED, EXIT_NOTHING, EXIT_REVIEW, Goal, StateStore, Task, records_stall
-from . import blast as _blast, donegate as _donegate, github as _gh
+from . import donegate as _donegate, github as _gh
 from .notify import Notifier
 from .world import World, WorldReader
 
@@ -40,6 +40,7 @@ class TickContext:
     post_comment: PostComment = _gh.post_comment
     merge: Merge = _gh.squash_merge
     lease: Lease = lease_goal_checkout
+    decide: Callable[..., Awaitable[_fleet.Ruling]] = _fleet.decide
     now_ms: Callable[[], int] = lambda: int(_dt.datetime.now(_dt.timezone.utc).timestamp() * 1000)
 
     def log(self, goal_id: str, line: str) -> None:
@@ -93,14 +94,24 @@ async def _close(ctx: TickContext, goal: Goal, outcome: str, note: str) -> str:
 
 async def _block(ctx: TickContext, goal: Goal, world: World, *, task_id: str, head: str,
                  kind: str, text: str, default: str = "", options: "list[str]" = (),  # type: ignore[assignment]
-                 recommended: int = -1) -> str:
-    number = _thread_number(goal, world)
+                 recommended: int = -1, resume: "tuple[str, str] | None" = ("implement_feature", "resumed")) -> str:
+    """File the stop with fleet-policy (#1064): a self record or a ruling resumes the goal, a filed call stops it for the owner."""
+    number, why = _thread_number(goal, world), kind.replace(" ", "_")
+    again = n if (n := len(world.decided(why))) >= FIX_ROUNDS else 0  # a bounded number of fleet resumes, then the owner
+    r = await ctx.decide(goal.id, why, seq=sum(1 for c in world.comments if c.field("why") == why), text=text, head=head,
+                         url=world.pr.url or (f"{goal.repo_url}/issues/{number}" if number else ""), options=list(options), recommended=recommended, again=again)
+    if r.resumes and resume and not again and number:
+        await ctx.post_comment(goal.repo_url, number, _gh.marker("decided", why=why, head=head or "-", task=task_id or "-", call=r.rid)
+                               + f"\n**devclaw stop filed with the fleet: {kind}** — {r.line}\n\n{text[:2000]}")
+        ctx.log(goal.id, f"decided ({kind}): {r.verdict} {r.rid}")
+        return await _spawn(ctx, goal, await ctx.world.read(goal), *resume)
+    text = f"{text}\n\n{r.line}".strip()
     body = _donegate.render_block(task_id=task_id, head=head, kind=kind, text=text, default=default, options=options, recommended=recommended)
     url = await ctx.post_comment(goal.repo_url, number, body) if number else ""
     ctx.store.note_goal_block(goal.id, kind, text)
     ctx.log(goal.id, f"blocked ({kind}): {text[:160]}")
-    await _ping(ctx, f"⛔ {goal.id} stopped — {kind}: {text[:300]}"
-                    + (f"\n{url}" if url else "") + "\nReply on the thread mentioning the bot, or decide().")
+    await _ping(ctx, f"⛔ {goal.id} stopped — {kind}: {text[:300]}" + (f"\n{url}" if url else "")
+                + (f"\n{r.line}" if r.line else "") + "\nReply on the thread mentioning the bot, or decide().")
     return "blocked"
 
 
@@ -147,7 +158,7 @@ async def tick_goal(goal: Goal, ctx: TickContext) -> str:
     if world.blocked and not await _merge_released(ctx, world):
         return "blocked"
 
-    # a red CI on a delivered head is an environment gap: stop, never retry
+    # a red CI on a delivered head is filed with the fleet: a bounded fix session (M7), else a stop
     if world.pr.state == "open" and world.pr.ci == "red" and not world.block_exists(head=head):
         detail = world.pr.ci_detail
         logs = "\n\n".join(f"**{n}**\n```\n{t[-2500:]}\n```" for n, t in world.pr.failing_logs[:3])
@@ -199,7 +210,7 @@ async def _scope_gate(ctx: TickContext, goal: Goal, world: World, last: Task) ->
     """Before a head's first review: one correction for files named nowhere, then SCOPE_EXCEEDED."""
     head, recs = world.pr.head_sha, world.records("scope")
     about = [c.id for c in (*recs, *(b for b in world.records("block") if b.field("why") == "SCOPE_EXCEEDED")) if c.field("head") == head]
-    if about and world.last_instruction_id > max(about):
+    if (about and world.last_instruction_id > max(about)) or any(c.field("head") == head for c in world.decided("SCOPE_EXCEEDED")):
         return None
     changed, tree = await ctx.world.files(goal.repo_url, world.pr.number), await ctx.world.tree(goal.repo_url, world.pr.base)
     if changed is None or tree is None:
@@ -211,7 +222,7 @@ async def _scope_gate(ctx: TickContext, goal: Goal, world: World, last: Task) ->
         return None
     text = "the PR changes files the issue and the owner name nowhere: " + ", ".join(f"`{f}`" for f in extra[:20])
     if recs:
-        return await _block(ctx, goal, world, task_id=last.id, head=head, kind="SCOPE_EXCEEDED", text=text)
+        return await _block(ctx, goal, world, task_id=last.id, head=head, kind="SCOPE_EXCEEDED", text=text, resume=("review_repository", "gate"))
     await ctx.post_comment(goal.repo_url, world.pr.number, _gh.marker("scope", head=head, task=last.id)
                            + f"\n**devclaw scope check: SCOPE_EXCEEDED** — {text}.\n\nRevert them and propose DONE "
                            "again, or end BLOCKED saying why the contract needs them.")
@@ -240,9 +251,9 @@ async def _settle_review(ctx: TickContext, goal: Goal, world: World, review: Tas
         if verdict.achieved:
             return await _merge(ctx, goal, world)
         if not _donegate.fixable(verdict):
-            why = verdict.raw_error if verdict.unreadable else verdict.summary
-            await _ping(ctx, f"⛔ {goal.id} done-gate refused — {why[:300]}\n{world.pr.url}")
-            return "gate unreadable" if verdict.unreadable else "blocked"
+            if verdict.unreadable:
+                return await _block(ctx, goal, world, task_id=review.id, head=head, kind="done-gate unreadable", text=verdict.raw_error, resume=("review_repository", "gate"))
+            return await _block(ctx, goal, world, task_id=review.id, head=head, kind="done-gate question", text=verdict.question or verdict.summary)
         # a NOT-achieved verdict is work: a fix session from its unsatisfied clauses, FIX_ROUNDS times, then one block
         world, clauses = await ctx.world.read(goal), _donegate.unsatisfied(verdict)  # the read carries the new record
         if world.fix_rounds() > FIX_ROUNDS:
@@ -257,7 +268,7 @@ async def _settle_review(ctx: TickContext, goal: Goal, world: World, review: Tas
 
 async def _merge_released(ctx: TickContext, world: World) -> bool:
     ask = next((c.id for c in world.records("block") if c.field("why") == "hard_to_reverse" and c.field("head") == world.pr.head_sha), 0)
-    answers = [c for c in world.comments if ask and c.id > ask and c.is_instruction and c.author and _blast.is_merge_decision(c.body, _config.mention())]
+    answers = [c for c in world.comments if ask and c.id > ask and c.is_instruction and c.author and _fleet.is_merge_decision(c.body, _config.mention())]
     me = (await ctx.world.login()).lower() if answers else ""
     return any(c.association.upper() == "OWNER" or c.author.lower() == me for c in answers)
 
@@ -269,12 +280,12 @@ async def _merge(ctx: TickContext, goal: Goal, world: World) -> str:
         return "ci pending" if world.pr.ci == "pending" else "merge held"
     if (changed := await ctx.world.files(goal.repo_url, world.pr.number)) is None:
         return "unreadable"
-    if _blast.classify("\n".join(_gh.extract_acceptance(i.body) or "" for i in world.issues), changed) == "hard" and not await _merge_released(ctx, world):
+    if _fleet.classify("\n".join(_gh.extract_acceptance(i.body) or "" for i in world.issues), changed) == "hard" and not await _merge_released(ctx, world):
         return await _block(ctx, goal, world, task_id="", head=world.pr.head_sha, kind="hard to reverse",
                             text="The done-gate passed, but this change is hard to reverse (a migration, a deletion or production data), so the goal "
                             "waits for a merge decision and applies no other instruction. Reply mentioning the bot with `merge` (or "
                             f"decide(\"{goal.id}\", \"merge\")) to squash-merge it as judged; cancel the goal to refuse."
-                            + ("" if await ctx.world.login() else " The host's GitHub identity is unreadable: only the repository OWNER can release it."))
+                            + ("" if await ctx.world.login() else " The host's GitHub identity is unreadable: only the repository OWNER can release it."), resume=None)
     outcome, detail = await ctx.merge(goal.repo_url, world.pr.url, world.pr.head_sha)
     if outcome == "merged":
         return await _close(ctx, goal, "achieved", f"merged {world.pr.url}")
