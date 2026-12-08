@@ -52,7 +52,7 @@ A record saying why a goal stopped (session blocked, red CI after a green verify
 The check before review that every file in the PR's diff is named by the goal's issues or owner comments. An unnamed file posts a `scope` record and spawns one correction session; a second excess stops the goal with `SCOPE_EXCEEDED`.
 
 **Hard-to-reverse**:
-The merge-edge classification (`hard` / `wide` / `reversible`, `classify` in `devclaw/fleet.py`) computed live from the issues' text and changed paths, minus H1's one exception here: a clause whose whole text deletes the dead code, the backup copies or the merged branches (a clause ends only where an unindented list item or a blank line starts). Every migration stays hard, an additive one with a down step included. In doubt: `hard`. Only `hard` changes the outcome: the merge waits for the owner to answer `merge`.
+The merge-edge classification (`hard` / `wide` / `reversible`, `classify` in `devclaw/fleet.py`) computed live from the issues' text and changed paths. H1's exceptions (a deletion after a verified result, an additive migration with a down step) are not implemented: every deletion or migration word anywhere in the text, and every migration or `.sql` path, is `hard`. Only `hard` changes the outcome: the merge waits for the owner to answer `merge`.
 
 **Worktree**:
 The treehouse worktree leased to a goal at its first spawn and returned on close. It isolates one goal's branch from another's; it is not a sandbox.

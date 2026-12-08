@@ -34,13 +34,12 @@
   - Anything else blocks as before, with the call id and rows in the block and
     the ping.
 - The H1 merge-edge classification moves out of `goal/blast.py` into
-  `fleet.py` and honours H1's verified-result deletion: a clause whose whole
-  text deletes the dead code, the backup copies or the merged branches is not
-  hard. A clause ends only where an unindented list item or a blank line
-  starts, so a same-line sentence or a wrapped line stays in the clause and
-  keeps it hard. Every migration word and every migration path stays hard, an additive
-  migration with a down step included (narrowed by the firstmate ruling, M6).
-  In doubt the change is hard.
+  `fleet.py` unchanged. H1's exceptions (a deletion after a verified result,
+  an additive migration with a down step) are NOT implemented (dropped by the
+  firstmate ruling after six review rounds found a text classifier could not
+  except them without failing open): every deletion or migration word anywhere
+  in the Done-when text, and every migration or `.sql` path, is hard and waits
+  for the owner's merge.
 
 ## Decisions
 
@@ -80,7 +79,7 @@
 
 ## Tasks
 
-- [x] `devclaw/fleet.py`: classify with H1's verified-result deletion, envelope, decide, Ruling
+- [x] `devclaw/fleet.py`: classify (H1, no exceptions), envelope, decide, Ruling
 - [x] `_block`: file, resume on a ruling (bounded), else block with the call line
 - [x] `World.blocked` counts a `decided` record; `World.decided(why)`
 - [x] The scope gate skips a head the fleet ruled on
@@ -89,7 +88,7 @@
   - verdict → resume or stop
   - the resume bound
   - a fail-closed relay read
-  - H1 exceptions merge
+  - every deletion and migration waits for the owner's merge
   - the host-only credential
 - [x] Docs:
   - AGENTS.md and the constitution (red CI no longer stops outright)
@@ -108,8 +107,8 @@
   goal is `fleet.implementation-choice`.
 - Only a boundary, conflict or no-row verdict pings the owner, with the call id
   and rows.
-- `blast` "hard" honours H1's verified-result deletion; the additive-migration
-  exception was dropped by ruling, so every migration waits for the owner.
+- `blast` "hard": H1's exceptions were dropped by ruling, so every deletion
+  and every migration waits for the owner's merge.
 - On the server, a blocked goal replayed on the shakedown project leaves a
   `p16.jsonl` line with actor `devclaw` and rows. This is the operator step in
   the self-deploy runbook.

@@ -8,8 +8,9 @@ record or a ruling resumes the goal; only a filed call (a hard boundary, a
 row conflict, no row) reaches the owner. No relay configured, or a relay that
 fails, is the old behaviour: the goal stops and the owner is pinged.
 
-Also here: the merge-edge blast radius (#979), with H1's verified-result
-deletion exception — the matrix row the hard-to-reverse merge wait rests on.
+Also here: the merge-edge blast radius (#979) — H1, the matrix row the
+hard-to-reverse merge wait rests on. H1's exceptions are not implemented:
+every deletion or migration waits for the owner's merge.
 
 Imports only config: the goal layer calls it, it never calls back.
 """
@@ -33,19 +34,13 @@ _HARD_WORDS = re.compile(r"\b(migrat\w*|delet\w*|drop\s+(table|column|index|data
 _HARD_FILES = re.compile(r"(^|/)(migrations?|alembic)/|\.sql$", re.I)
 _WIDE = re.compile(r"\b(schema|shared|public\s+api)\b|(^|/)(schema|shared|common|utils?)[/.]", re.I)
 _MERGE = re.compile(r"(decide:?\s*)?merge[.!]?", re.I)
-_CLAUSE = re.compile(r"\n(?=(?:[-*+]|\d+[.)])\s)|\n\s*\n")
-#: H1's one exception here (system/decision-matrix.md#H1): a clause whose whole text deletes a verified result
-#: (dead code, backup copies, merged branches) and nothing else. Every migration word or path stays hard. In doubt: hard.
-_VERIFIED_DELETE = re.compile(r"[-*\s]*delete\s+(the\s+)?(dead\s+code|backup\s+copies|merged\s+branches)\.?", re.I)
 
 
 def classify(done_when: str, files: "tuple[str, ...]") -> str:
-    """``hard`` / ``wide`` / ``reversible`` from the issues' text and the changed paths. A clause is excepted from
-    ``hard`` only when its whole text is a verified-result deletion; a clause ends only where an unindented list item
-    or a blank line starts. A migration path is always hard."""
-    clauses = [c for c in _CLAUSE.split(done_when) if c.strip()]
-    if any(_HARD_WORDS.search(c) and not _VERIFIED_DELETE.fullmatch(c.strip()) for c in clauses) or any(
-            _HARD_FILES.search(f) for f in files):
+    """``hard`` / ``wide`` / ``reversible`` from the issues' text and the changed paths. Any hard word anywhere in the
+    text, or any migration or SQL path, is ``hard``: H1's exceptions are not implemented, so every deletion or
+    migration waits for the owner's merge."""
+    if _HARD_WORDS.search(done_when) or any(_HARD_FILES.search(f) for f in files):
         return "hard"
     return "wide" if _WIDE.search(done_when) or any(_WIDE.search(f) for f in files) else "reversible"
 

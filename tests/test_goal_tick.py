@@ -417,10 +417,6 @@ async def test_the_scope_gate_fails_closed_before_any_review_runs(harness):
     # so it merges on the verdict alone and never asks the owner to decide
     ("## Done when\n- the suite no longer ships the retired snapshot fixtures",
      ("tests/test_legacy_snapshot.py", "docs/legacy.md")),
-    # H1's exception (#1064): a clause that only deletes a verified result is not hard to reverse
-    ("## Done when\n- delete the backup copies", ()),
-    ("## Done when\n- delete the merged branches", ()),
-    ("## Done when\n- delete the dead code", ("devclaw/legacy/v1.py",)),
 ])
 async def test_an_achieved_verdict_merges_and_closes(harness, body, files):
     store, queue, rec, goal, ctx = harness
@@ -463,7 +459,10 @@ async def test_an_achieved_verdict_merges_and_closes(harness, body, files):
     ("## Done when\n- migrate: add a new column status and populate it from orders, with a down step", ()),
     ("## Done when\n- add an index on users.email\n- migrate payments to remove the legacy column, with a rollback script",
      ("db/migrations/0005.sql",)),
-    # a deletion is excepted only when its whole clause deletes a verified result
+    # H1's exceptions are not implemented (#1064): every deletion waits for the owner's merge
+    ("## Done when\n- delete the backup copies", ()),
+    ("## Done when\n- delete the merged branches", ()),
+    ("## Done when\n- delete the dead code", ("devclaw/legacy/v1.py",)),
     ("## Done when\n- the dead code is deleted from the production database", ()),
     ("## Done when\n- delete the inactive customer rows from the database\n- remove the unused helper", ()),
     ("## Done when\n- delete unused customer accounts older than two years", ()),
@@ -471,10 +470,10 @@ async def test_an_achieved_verdict_merges_and_closes(harness, body, files):
     ("## Done when\n- delete the legacy_sessions table and the dead code that wrote to it", ()),
     ("## Done when\n- delete stale user rows and their backup copies", ()),
     ("## Done when\n- delete the dead code with its legacy_sessions table", ()),
-    # a clause ends only at a new list item or a blank line: a sentence, a ';' or a wrapped line stays in it
     ("## Done when\n- delete the dead code. Also the customer records older than two years.", ()),
     ("## Done when\n- delete the backup copies; and the users table too", ()),
     ("## Done when\n- delete the merged branches\n and the customer rows they referenced", ()),
+    ("## Done when\n- delete the dead code\n\n and the legacy_sessions table it wrote to", ()),
 ])
 async def test_a_hard_to_reverse_change_never_merges_without_the_owners_merge(harness, body, files):
     """Issue 979, fail-closed: an achieved verdict on a migration/deletion/data
