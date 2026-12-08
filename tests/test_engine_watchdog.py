@@ -124,6 +124,16 @@ def _alive(pid: int) -> bool:
         return False
 
 
+@pytest.mark.parametrize("race", [FileNotFoundError, ProcessLookupError])
+def test_a_process_reaped_mid_proc_read_counts_as_gone(race, monkeypatch):
+    """/proc raises ``ProcessLookupError`` when the pid is reaped between open
+    and read (#1073): that is the process being gone, not a test failure."""
+    def reaped(*_a, **_k):
+        raise race()
+    monkeypatch.setitem(globals(), "open", reaped)
+    assert _alive(os.getpid()) is False
+
+
 def _gone(pid: int) -> bool:
     for _ in range(50):
         if not _alive(pid):
