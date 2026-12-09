@@ -26,8 +26,11 @@ if TYPE_CHECKING:
     import threading
 
 
-#: stops that wait for the owner's word and carry no session-authored attention row (#1066)
-OWNER_STALLS = frozenset({"hard to reverse", "SCOPE_EXCEEDED"})
+#: every host stop that waits for the owner's word (the ``tick._block`` kinds, #1066, #1072). Only "session blocked"
+#: is absent: it is a BLOCKED exit, which the export reads from the last task itself.
+OWNER_STALLS = frozenset({"hard to reverse", "SCOPE_EXCEEDED", "DONE without a PR", "done-gate unreadable twice",
+                          "done-gate unreadable", "done-gate question", "done-gate refused",
+                          "red CI after a green local verify"})
 #: tick outcomes that leave a goal waiting with nothing in flight → what the console and the export say
 STALLS = {"ci pending": "CI is still running on the delivered head", "unreadable": "GitHub could not be read for this goal",
           "unleased": "no worktree could be leased for the next session"}
@@ -117,7 +120,7 @@ class GoalsMixin:
             self._commit()
 
     def note_goal_block(self, goal_id: str, kind: str, text: str) -> None:
-        """A block the owner must answer with no session-authored row (#1066) is a stall; any other block clears one."""
+        """A stop the owner must answer is a stall (#1066, #1072); the session's own BLOCKED question clears one."""
         if kind in OWNER_STALLS:
             self.set_goal_stall(goal_id, kind, text[:300])
         else:
