@@ -938,7 +938,16 @@ async def _waiting_on_the_owner(harness, case):
     return await tick_goal(store.get_goal(goal.id), ctx(FakeWorld(pr=GREEN, comments=[refusal])))
 
 
-@pytest.mark.parametrize("case", sorted(OWNER_STALLS))
+OWNER_WAITING_STOPS = ["hard to reverse", "SCOPE_EXCEEDED", "DONE without a PR", "done-gate unreadable twice",
+                       "done-gate unreadable", "done-gate question", "done-gate refused",
+                       "red CI after a green local verify"]
+
+
+def test_every_owner_waiting_stop_has_a_case():
+    assert set(OWNER_WAITING_STOPS) == OWNER_STALLS
+
+
+@pytest.mark.parametrize("case", OWNER_WAITING_STOPS)
 async def test_a_goal_the_host_stops_for_the_owner_exports_input_required(harness, case):
     """#1072: a stop only the owner can answer is stored as the goal's stall, so the export
     says `input-required`/`owner` whatever the last task's exit was; the next tick that moves the goal clears it."""
