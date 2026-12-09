@@ -19,6 +19,7 @@ from devclaw.goal.service import GoalService
 from devclaw.goal.tick import TickContext, _scope_gate, tick_goal
 from devclaw.goal.world import WorldReader
 from devclaw.state_store import EXIT_DELIVERED, EXIT_DONE, EXIT_REVIEW, StateStore
+from devclaw.state_store.goals import OWNER_STALLS
 from devclaw.task_queue import TaskQueue
 
 REPO = "https://github.com/o/r"
@@ -897,3 +898,68 @@ async def test_a_new_goal_whose_first_read_fails_shows_an_attention_row(harness)
     assert store.latest_task_for_goal(goal.id) is None
     row = attention(g.to_dict(), None, [], None, {})
     assert row and row["kind"] == "unreadable" and row["since"] == g.stall_since
+
+
+# ---- #1072: every stop that waits only for the owner exports as input-required ---------------------
+
+async def _waiting_on_the_owner(harness, case):
+    """Drive a goal into one host stop; return the tick outcome."""
+    store, queue, rec, goal, ctx = harness
+    if case == "DONE without a PR":
+        await tick_goal(goal, ctx(FakeWorld()))
+        t = _sessions(store, goal.id)[0]
+        store.claim_pending(t.id)
+        store.mark_done(t.id, "{}", exit=EXIT_DONE)
+        return await tick_goal(store.get_goal(goal.id), ctx(FakeWorld()))
+    if case == "red CI after a green local verify":
+        await _delivered(store, goal, ctx)
+        return await tick_goal(store.get_goal(goal.id), ctx(FakeWorld(pr=RED)))
+    if case in ("SCOPE_EXCEEDED", "hard to reverse"):
+        return await tick_goal(store.get_goal(goal.id), await _stalled(harness, case))
+    if case == "done-gate unreadable twice":
+        await tick_goal(goal, ctx(FakeWorld()))
+        t = _sessions(store, goal.id)[0]
+        store.claim_pending(t.id)
+        store.mark_done(t.id, "{}", pr_url="u", exit=EXIT_DONE)
+        records = [_comment(30 + i, 5, "v", "verdict", head="abc123", task=f"r{i}", achieved="0", unreadable="1", fix="0") for i in (0, 1)]
+        records.append(_comment(40, 5, "@devclaw keep going"))  # the owner has answered the first stop; the second review fails again
+        return await tick_goal(store.get_goal(goal.id), ctx(FakeWorld(pr=GREEN, comments=records)))
+    question = '```json\n{"achieved": false, "clauses": [{"clause": "c", "satisfied": false, "evidence": "x"}], "question": "which?"}\n```'
+    if case in ("done-gate question", "done-gate unreadable"):
+        await _reviewed(store, goal, ctx, question if case == "done-gate question" else "Looks good to me.")
+        return await tick_goal(store.get_goal(goal.id), ctx(FakeWorld(pr=GREEN)))
+    assert case == "done-gate refused"  # the fix session ended without moving the head
+    review = await _reviewed(store, goal, ctx, REFUSED)
+    await tick_goal(store.get_goal(goal.id), ctx(FakeWorld(pr=GREEN)))
+    fix = _sessions(store, goal.id)[0]
+    store.claim_pending(fix.id)
+    store.mark_done(fix.id, "{}", pr_url="u", exit=EXIT_DONE)
+    refusal = _comment(29, 5, "v", "verdict", head="abc123", task=review.id, achieved="0", unreadable="0", fix="1")
+    return await tick_goal(store.get_goal(goal.id), ctx(FakeWorld(pr=GREEN, comments=[refusal])))
+
+
+@pytest.mark.parametrize("case", sorted(OWNER_STALLS))
+async def test_a_goal_the_host_stops_for_the_owner_exports_input_required(harness, case):
+    """#1072: a stop only the owner can answer is stored as the goal's stall, so the export
+    says `input-required`/`owner` whatever the last task's exit was; the next tick that moves the goal clears it."""
+    from devclaw.envelopes import _goal_envelope
+
+    store, queue, rec, goal, ctx = harness
+    assert await _waiting_on_the_owner(harness, case) == "blocked"
+    g = store.get_goal(goal.id)
+    env = _goal_envelope(g, store.latest_task_for_goal(goal.id))
+    assert (env["state"], env["owner"], env["detail"]) == ("input-required", "owner", case)
+
+
+async def test_the_green_done_path_stays_working_while_the_automatic_done_gate_runs(harness):
+    from devclaw.envelopes import _goal_envelope
+
+    store, queue, rec, goal, ctx = harness
+    await tick_goal(goal, ctx(FakeWorld()))
+    t = _sessions(store, goal.id)[0]
+    store.claim_pending(t.id)
+    store.mark_done(t.id, "{}", pr_url="u", exit=EXIT_DONE)
+    for outcome in ("gate", "running"):  # the review is spawned, then holds the goal
+        assert await tick_goal(store.get_goal(goal.id), ctx(FakeWorld(pr=GREEN))) == outcome
+        env = _goal_envelope(store.get_goal(goal.id), store.latest_task_for_goal(goal.id))
+        assert (env["state"], env["owner"]) == ("working", "devclaw")

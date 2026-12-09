@@ -38,7 +38,8 @@ A2A_STATES = ("submitted", "working", "input-required", "auth-required",
 #: every word ``goal.service._state_word`` produces → its A2A state. A DONE
 #: proposal goes to the host's done-gate review and an INTERRUPTED session is
 #: followed by a fresh one next tick, so both are still devclaw's work; only a
-#: BLOCKED question waits for the owner.
+#: BLOCKED question waits for the owner — and so does every host stop stored as a
+#: stall (``OWNER_STALLS``), which ``_goal_envelope`` reads whatever the last exit was.
 GOAL_STATES = {
     "new": "submitted", "running": "working", "waiting": "working",
     "proposed done": "working", "interrupted": "working", "blocked": "input-required",
@@ -116,7 +117,7 @@ def _goal_envelope(goal: Goal, last: Optional[Task]) -> dict:
         "ref": refs[0], "refs": refs,
         "stage": _stage(last.kind if last else None), "state": state, "detail": detail,
         "since": _iso(since),
-        # the owner acts only on decisions: a BLOCKED question is the one stop that waits for them
+        # the owner acts only on decisions: a BLOCKED question or a stored owner stop is what waits for them
         "owner": "owner" if state == "input-required" else "devclaw",
         "class": CLASS,
         **_goal_item(goal),
