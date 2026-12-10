@@ -20,9 +20,6 @@ from . import donegate as _donegate, github as _gh
 from .notify import Notifier
 from .world import World, WorldReader
 
-PostComment = Callable[[str, int, str], Awaitable[str]]
-Merge = Callable[[str, str, str], Awaitable[tuple[str, str]]]
-Lease = Callable[[str, "str | None", str], Awaitable[str]]
 
 #: fix sessions a NOT-achieved verdict earns before the goal stops for the owner
 FIX_ROUNDS = 2
@@ -37,9 +34,9 @@ class TickContext:
     queue: object  # TaskQueue — typed loosely so the goal layer stays above the queue
     world: WorldReader
     notifier: Notifier
-    post_comment: PostComment = _gh.post_comment
-    merge: Merge = _gh.squash_merge
-    lease: Lease = lease_goal_checkout
+    post_comment: Callable[[str, int, str], Awaitable[str]] = _gh.post_comment
+    merge: Callable[[str, str, str], Awaitable[tuple[str, str]]] = _gh.squash_merge
+    lease: Callable[[str, "str | None", str], Awaitable[str]] = lease_goal_checkout
     decide: Callable[..., Awaitable[_fleet.Ruling]] = _fleet.decide
     now_ms: Callable[[], int] = lambda: int(_dt.datetime.now(_dt.timezone.utc).timestamp() * 1000)
 
@@ -280,7 +277,7 @@ async def _merge(ctx: TickContext, goal: Goal, world: World) -> str:
         return "ci pending" if world.pr.ci == "pending" else "merge held"
     if (changed := await ctx.world.files(goal.repo_url, world.pr.number)) is None:
         return "unreadable"
-    if _fleet.classify("\n".join(_gh.extract_acceptance(i.body) or "" for i in world.issues), changed) == "hard" and not await _merge_released(ctx, world):
+    if _fleet.classify("\n".join(_gh.extract_acceptance(i.body) or "" for i in world.issues), changed, await ctx.world.diff(goal.repo_url, world.pr.number)) == "hard" and not await _merge_released(ctx, world):
         return await _block(ctx, goal, world, task_id="", head=world.pr.head_sha, kind="hard to reverse",
                             text="The done-gate passed, but this change is hard to reverse (a migration, a deletion or production data), so the goal "
                             "waits for a merge decision and applies no other instruction. Reply mentioning the bot with `merge` (or "

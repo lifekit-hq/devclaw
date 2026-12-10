@@ -164,10 +164,13 @@ The merge has one more rule (#979, `classify` in `devclaw/fleet.py`): at the mer
 the goal is classified live, with no model call, as `hard` / `wide` /
 `reversible` from the issues' `## Done when` text (migrate, delete, drop table,
 purge, production data …) and the PR's changed paths (`migrations/`,
-`alembic/`, `*.sql`). H1's exceptions (a deletion after a verified result,
-an additive migration with a down step) are not implemented (#1064): every
-deletion or migration word anywhere in the text, and every migration path,
-makes the change `hard`. Only `hard` changes the outcome: it posts a `block`
+`alembic/`, `*.sql`). H1's exceptions are proven from the PR's diff, each for
+the path it excuses (#1064): a whole tracked file deleted outside a migration
+path, or a new `.sql` migration whose up step only creates tables, nullable
+columns and indexes and whose down step (a `-- down` marker, or an added
+`up.sql`/`down.sql` pair) drops exactly those. The text's hard words are
+excused only when every changed path is proven; an unreadable diff proves
+nothing. Only `hard` changes the outcome: it posts a `block`
 record (`why=hard_to_reverse`) and waits for a comment mentioning the bot
 whose whole text is `merge` (`decide(goal, "merge")`), newer than that record
 and written by the account the host's own `gh` credential acts as (the one

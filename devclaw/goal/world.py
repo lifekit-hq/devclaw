@@ -92,6 +92,7 @@ class WorldReader:
     comments: CommentsReader = _gh.list_comments
     credentials: CredentialProbe = field(default=lambda: ())
     files: FilesReader = _gh.pr_files
+    diff: Callable[[str, int], Awaitable[Optional[str]]] = _gh.pr_diff  # read only at the merge edge (H1's exceptions)
     tree: Callable[[str, str], Awaitable[Optional[frozenset[str]]]] = _gh.pr_tree
     login: Callable[[], Awaitable[str]] = _gh.host_login
 

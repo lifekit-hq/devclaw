@@ -37,12 +37,13 @@ BASE_TREE = frozenset({"devclaw/goal/donegate.py", "devclaw/goal/world.py", "dev
 
 
 class FakeWorld:
-    def __init__(self, *, pr=None, issues=None, comments=None, creds=(), files=(), tree=BASE_TREE, login="host"):
+    def __init__(self, *, pr=None, issues=None, comments=None, creds=(), files=(), tree=BASE_TREE, login="host", diff=None):
         self.pr = pr or gh.PrFacts("none")
         self.issues = issues or [gh.Issue(1, "Add /health", "## Done when\n- /health returns 200", "open", ("ready",))]
         self.comments = comments or []
         self.creds = creds
         self.files = files  # what the PR changes; None = unreadable
+        self.diff = diff  # the PR's unified diff; None = unreadable
         self.tree = tree  # the base branch's paths; None = unreadable
         self.login = login  # the account the host's gh acts as; "" = unreadable
 
@@ -62,11 +63,14 @@ class FakeWorld:
         async def tree(repo_url, base):
             return self.tree
 
+        async def diff(repo_url, number):
+            return self.diff
+
         async def login():
             return self.login
 
         return WorldReader(pr=pr, issue=issue, comments=comments, credentials=lambda: tuple(self.creds),
-                           files=files, tree=tree, login=login)
+                           files=files, tree=tree, login=login, diff=diff)
 
 
 class Recorder:
@@ -411,35 +415,65 @@ async def test_the_scope_gate_fails_closed_before_any_review_runs(harness):
         "frontend/package.json", "devclaw/x.py"]
 
 
-@pytest.mark.parametrize("body, files", [
+def _deleted(path):
+    return f"diff --git a/{path} b/{path}\ndeleted file mode 100644\nindex 1a2b3c4..0000000\n--- a/{path}\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-x = 1\n-y = 2\n"
+
+
+def _added(path, *lines):
+    return (f"diff --git a/{path} b/{path}\nnew file mode 100644\nindex 0000000..1a2b3c4\n--- /dev/null\n+++ b/{path}\n"
+            f"@@ -0,0 +1,{len(lines)} @@\n" + "".join(f"+{ln}\n" for ln in lines))
+
+
+def _edited(path):
+    return f"diff --git a/{path} b/{path}\nindex 1a2b3c4..5d6e7f8 100644\n--- a/{path}\n+++ b/{path}\n@@ -1,2 +1,2 @@\n x = 1\n-y = 2\n+y = 3\n"
+
+
+#: an additive migration with a down step (H1's exception): a nullable column and its index, dropped again below the marker
+ADDITIVE = ("-- +goose Up", "ALTER TABLE users ADD COLUMN nickname text;", "CREATE INDEX users_nickname ON users (nickname);",
+            "-- +goose Down", "DROP INDEX users_nickname;", "ALTER TABLE users DROP COLUMN nickname;")
+
+
+@pytest.mark.parametrize("body, files, diff", [(b, f, None) for b, f in [
     ("## Done when\n- /health returns 200", ()),
     # a deletion whose only paths are tests and docs is reversible (#996): it
     # trips neither the contract's destructive vocabulary nor a migration path,
     # so it merges on the verdict alone and never asks the owner to decide
     ("## Done when\n- the suite no longer ships the retired snapshot fixtures",
      ("tests/test_legacy_snapshot.py", "docs/legacy.md")),
+]] + [
+    # H1's exceptions (#1064), each proven by the PR's own diff: whole tracked files the PR deletes
+    # (dead code, backup copies), and a new SQL migration whose down step drops exactly what it adds
+    ("## Done when\n- delete the dead code", ("devclaw/legacy/v1.py",), _deleted("devclaw/legacy/v1.py")),
+    ("## Done when\n- delete the backup copies", ("config.yml.bak", "docs/old.md.orig"), _deleted("config.yml.bak") + _deleted("docs/old.md.orig")),
+    ("## Done when\n- the migration 0004_add_nickname.sql adds a nullable `nickname` column to users, with a down step",
+     ("db/migrations/0004_add_nickname.sql",), _added("db/migrations/0004_add_nickname.sql", *ADDITIVE)),
+    ("## Done when\n- /health returns 200", ("db/migrations/0004_add_nickname.sql", "app/users.py"),
+     _added("db/migrations/0004_add_nickname.sql", *ADDITIVE) + _edited("app/users.py")),
+    ("## Done when\n- an audit table exists", ("migrations/0005_audit.up.sql", "migrations/0005_audit.down.sql"),
+     _added("migrations/0005_audit.up.sql", "CREATE TABLE audit (id serial PRIMARY KEY, at timestamp NOT NULL);",
+            "CREATE INDEX audit_at ON audit (at);") + _added("migrations/0005_audit.down.sql", "DROP TABLE audit;")),
 ])
-async def test_an_achieved_verdict_merges_and_closes(harness, body, files):
+async def test_an_achieved_verdict_merges_and_closes(harness, body, files, diff):
     store, queue, rec, goal, ctx = harness
     issues = [gh.Issue(1, "t", body, "open", ("ready",))]
-    await tick_goal(goal, ctx(FakeWorld(issues=issues, files=files)))
+    await tick_goal(goal, ctx(FakeWorld(issues=issues, files=files, diff=diff)))
     t = _sessions(store, goal.id)[0]
     store.claim_pending(t.id)
     store.mark_done(t.id, "{}", pr_url="u", exit=EXIT_DONE)
     green = gh.PrFacts("open", 5, "u", "abc123", ci="green")
-    await tick_goal(goal, ctx(FakeWorld(pr=green, issues=issues, files=files)))
+    await tick_goal(goal, ctx(FakeWorld(pr=green, issues=issues, files=files, diff=diff)))
     review = _sessions(store, goal.id)[0]
     store.claim_pending(review.id)
     verdict = '```json\n{"achieved": true, "clauses": [{"clause": "/health returns 200", "satisfied": true, "evidence": "app.py:health, tests/test_health.py"}], "summary": "ok"}\n```'
     store.mark_done(review.id, json.dumps({"agent_output": verdict}), exit=EXIT_REVIEW)
-    assert await tick_goal(goal, ctx(FakeWorld(pr=green, issues=issues, files=files))) == "closed"
+    assert await tick_goal(goal, ctx(FakeWorld(pr=green, issues=issues, files=files, diff=diff))) == "closed"
     assert rec.merges == [("u", "abc123")] and "achieved=1" in rec.comments[0][1]
     # no hard_to_reverse block was posted: the verdict record is the only comment
     assert len(rec.comments) == 1 and "devclaw:verdict" in rec.comments[0][1]
     assert store.get_goal(goal.id).outcome == "achieved"
 
 
-@pytest.mark.parametrize("body, files", [
+@pytest.mark.parametrize("body, files, diff", [(b, f, None) for b, f in [
     # a migration: named by the contract, then named only by the PR's paths
     ("## Done when\n- the users table migration runs on deploy", ()),
     ("## Done when\n- /health returns 200", ("db/migrations/0003_add_col.sql",)),
@@ -460,7 +494,7 @@ async def test_an_achieved_verdict_merges_and_closes(harness, body, files):
     ("## Done when\n- migrate: add a new column status and populate it from orders, with a down step", ()),
     ("## Done when\n- add an index on users.email\n- migrate payments to remove the legacy column, with a rollback script",
      ("db/migrations/0005.sql",)),
-    # H1's exceptions are not implemented (#1064): every deletion waits for the owner's merge
+    # with no diff read, H1's exceptions are never proven (#1064): every deletion waits for the owner's merge
     ("## Done when\n- delete the backup copies", ()),
     ("## Done when\n- delete the merged branches", ()),
     ("## Done when\n- delete the dead code", ("devclaw/legacy/v1.py",)),
@@ -475,8 +509,31 @@ async def test_an_achieved_verdict_merges_and_closes(harness, body, files):
     ("## Done when\n- delete the backup copies; and the users table too", ()),
     ("## Done when\n- delete the merged branches\n and the customer rows they referenced", ()),
     ("## Done when\n- delete the dead code\n\n and the legacy_sessions table it wrote to", ()),
+]] + [
+    # an exception excuses only the object the diff proves it for (#1064): one unproven path, and the PR is hard
+    ("## Done when\n- delete the dead code", ("devclaw/legacy/v1.py", "devclaw/users.py"),
+     _deleted("devclaw/legacy/v1.py") + _edited("devclaw/users.py")),
+    ("## Done when\n- delete the dead code", ("devclaw/legacy/v1.py", "devclaw/users.py"), _deleted("devclaw/legacy/v1.py")),
+    ("## Done when\n- delete the merged branches", ("docs/branches.md",), _edited("docs/branches.md")),
+    ("## Done when\n- delete the old migration", ("db/migrations/0001.sql",), _deleted("db/migrations/0001.sql")),
+    ("## Done when\n- delete the dead code", ("a.py",), "diff --git a/a.py b/b.py\nsimilarity index 90%\nrename from a.py\nrename to b.py\n"),
+    ("## Done when\n- /health returns 200", ("db/migrations/0003.sql",), _edited("db/migrations/0003.sql")),
+    ("## Done when\n- /health returns 200", ("migrations/0005_x.py",), _added("migrations/0005_x.py", "def upgrade(): pass", "def downgrade(): pass")),
+    ("## Done when\n- /health returns 200", ("migrations/0005.up.sql",), _added("migrations/0005.up.sql", "CREATE TABLE audit (id int);")),
+    ("## Done when\n- /health returns 200", ("migrations/0005.up.sql", "migrations/0005.down.sql"),
+     _added("migrations/0005.up.sql", "CREATE TABLE audit (id int);") + _added("migrations/0005.down.sql", "DROP TABLE audit;", "DROP TABLE users;")),
+    *[("## Done when\n- /health returns 200", ("db/migrations/0004.sql",), _added("db/migrations/0004.sql", *up, "-- down", *down)) for up, down in [
+        (["ALTER TABLE users ADD COLUMN plan int NOT NULL;"], ["ALTER TABLE users DROP COLUMN plan;"]),
+        (["ALTER TABLE users ADD COLUMN plan int;", "UPDATE users SET plan = 1;"], ["ALTER TABLE users DROP COLUMN plan;"]),
+        (["CREATE TABLE archive (id int);", "INSERT INTO archive SELECT id FROM orders;"], ["DROP TABLE archive;"]),
+        (["CREATE TABLE a (x text DEFAULT '--'); DROP TABLE users; --", ");"], ["DROP TABLE a;"]),
+        (["CREATE TABLE IF NOT EXISTS users (id int);"], ["DROP TABLE users;"]),
+        (['CREATE TABLE "Users" (id int);'], ["DROP TABLE users;"]),
+        (["ALTER TABLE users ADD COLUMN plan int, DROP COLUMN legacy;"], ["ALTER TABLE users DROP COLUMN plan;"]),
+        (["ALTER TABLE users ADD COLUMN plan int;"], []),
+    ]],
 ])
-async def test_a_hard_to_reverse_change_never_merges_without_the_owners_merge(harness, body, files):
+async def test_a_hard_to_reverse_change_never_merges_without_the_owners_merge(harness, body, files, diff):
     """Issue 979, fail-closed: an achieved verdict on a migration/deletion/data
     change posts one decision and waits; only the owner's `merge` after it
     squash-merges. Nothing else spawns a session or merges."""
@@ -487,20 +544,20 @@ async def test_a_hard_to_reverse_change_never_merges_without_the_owners_merge(ha
     store.claim_pending(t.id)
     store.mark_done(t.id, "{}", pr_url="u", exit=EXIT_DONE)
     green = gh.PrFacts("open", 5, "u", "abc123", ci="green")
-    await tick_goal(goal, ctx(FakeWorld(pr=green, issues=issues, files=files)))
+    await tick_goal(goal, ctx(FakeWorld(pr=green, issues=issues, files=files, diff=diff)))
     review = _sessions(store, goal.id)[0]
     store.claim_pending(review.id)
     verdict = '```json\n{"achieved": true, "clauses": [{"clause": "c", "satisfied": true, "evidence": "x"}]}\n```'
     store.mark_done(review.id, json.dumps({"agent_output": verdict}), exit=EXIT_REVIEW)
     ruled = FakeFleet("refused-ruled")  # not even a ruling releases a merge across H1 (#1064)
-    assert await tick_goal(goal, ctx(FakeWorld(pr=green, issues=issues, files=files), ruled)) == "blocked"
+    assert await tick_goal(goal, ctx(FakeWorld(pr=green, issues=issues, files=files, diff=diff), ruled)) == "blocked"
     assert rec.merges == [] and "why=hard_to_reverse" in rec.comments[-1][1] and "merge" in rec.pings[-1]
     assert [c[0] for c in ruled.calls] == ["hard_to_reverse"] and len(_sessions(store, goal.id)) == 2
     records = [_comment(30, 5, "v", "verdict", head="abc123", task=review.id, achieved="1", unreadable="0"),
                _comment(31, 5, "b", "block", task="-", head="abc123", why="hard_to_reverse")]
 
     def world(*owner, login="host"):
-        return FakeWorld(pr=green, issues=issues, files=files, comments=[*records, *owner], login=login)
+        return FakeWorld(pr=green, issues=issues, files=files, comments=[*records, *owner], login=login, diff=diff)
     assert await tick_goal(goal, ctx(world())) == "blocked"
     assert len(rec.comments) == 2
     ask = _comment(33, 5, "b", "block", task="-", head="abc123", why="hard_to_reverse")

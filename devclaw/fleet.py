@@ -9,8 +9,8 @@ row conflict, no row) reaches the owner. No relay configured, or a relay that
 fails, is the old behaviour: the goal stops and the owner is pinged.
 
 Also here: the merge-edge blast radius (#979) — H1, the matrix row the
-hard-to-reverse merge wait rests on. H1's exceptions are not implemented:
-every deletion or migration waits for the owner's merge.
+hard-to-reverse merge wait rests on, with its two exceptions proven from the
+PR's own diff, never from the issue's words.
 
 Imports only config: the goal layer calls it, it never calls back.
 """
@@ -36,13 +36,117 @@ _WIDE = re.compile(r"\b(schema|shared|public\s+api)\b|(^|/)(schema|shared|common
 _MERGE = re.compile(r"(decide:?\s*)?merge[.!]?", re.I)
 
 
-def classify(done_when: str, files: "tuple[str, ...]") -> str:
-    """``hard`` / ``wide`` / ``reversible`` from the issues' text and the changed paths. Any hard word anywhere in the
-    text, or any migration or SQL path, is ``hard``: H1's exceptions are not implemented, so every deletion or
-    migration waits for the owner's merge."""
-    if _HARD_WORDS.search(done_when) or any(_HARD_FILES.search(f) for f in files):
+def classify(done_when: str, files: "tuple[str, ...]", diff: Optional[str] = None) -> str:
+    """``hard`` / ``wide`` / ``reversible`` from the issues' text, the changed paths and the PR's unified diff. A
+    hard word anywhere in the text, or a migration or SQL path, is ``hard`` unless the diff proves the object it
+    acts on is one of H1's exceptions (#1064):
+
+    - a deletion after a verified result: a whole tracked file the PR deletes, not a migration or SQL file, on a
+      head the done-gate judged achieved. ``git revert`` restores it exactly.
+    - an additive migration with a down step: a NEW ``.sql`` file whose up step only creates tables, nullable
+      columns or indexes, and whose down step (after a ``-- … down`` comment line, or in the paired ``down.sql``
+      the same PR adds) drops exactly those objects and nothing else.
+
+    Each exception excuses only its own path. The text's hard words are excused only when every changed path is,
+    because then the merge holds nothing else that could act on them. Anything the diff does not prove stays
+    ``hard``: an unreadable diff, a modified or renamed file, any other statement, a quote, comment or operator
+    inside a statement, a migration that is not plain SQL. A merged branch is not in a PR's diff, so a goal that
+    deletes branches waits as before."""
+    proven = _proven(diff, files) if diff is not None else frozenset()
+    if any(_HARD_FILES.search(f) and f not in proven for f in files) or (
+            _HARD_WORDS.search(done_when) and not (files and all(f in proven for f in files))):
         return "hard"
     return "wide" if _WIDE.search(done_when) or any(_WIDE.search(f) for f in files) else "reversible"
+
+
+_SECTION = re.compile(r"diff --git a/(\S+) b/\1")
+_HEADER = re.compile(r"(index |--- |\+\+\+ |Binary files |(new|deleted) file mode )")
+_PAIRED = re.compile(r"(^|[/._-])(up|down)\.sql$")  # a migration pair: x.up.sql + x.down.sql, or up.sql + down.sql
+_DOWN_MARK = re.compile(r"\s*--.*\bdown\b", re.I)
+_PLAIN = re.compile(r"[\w\s(),.;\"`\[\]]*")  # no quote, operator or inline comment: ``;`` splits statements exactly
+_ID, _COL = r'([\w"`.]+)', r'([\w"`]+)'
+_UP_STEPS = (("table", re.compile(rf"create table {_ID}\(.*\)()", re.I)),
+             ("column", re.compile(rf"alter table {_ID} add column {_COL} ([a-z_]\w*(?: [a-z_]\w*)*(?:\(\d+(?:,\d+)?\))?(?:\[\])?)", re.I)),
+             ("index", re.compile(rf"create (?:unique )?index (?:concurrently )?{_COL} on {_ID}(?: using \w+)?\([^()]*\)", re.I)))
+_DOWN_STEPS = (("table", re.compile(rf"drop table (?:if exists )?{_ID}()", re.I)),
+               ("column", re.compile(rf"alter table (?:if exists )?{_ID} drop column (?:if exists )?{_COL}", re.I)),
+               ("index", re.compile(rf"drop index (?:concurrently )?(?:if exists )?{_ID}()", re.I)))
+
+
+def _sections(diff: str) -> "dict[str, tuple[str, list[str]]]":
+    """path → (added | deleted | modified, its added lines), for every file section of a unified diff that holds
+    nothing but the lines a plain add, delete or edit carries. A rename, a mode change or a stray line drops the
+    section, and an unlisted path is never proven."""
+    out: "dict[str, tuple[str, list[str]]]" = {}
+    path, status, ok, hunk = "", "", False, False
+    added: "list[str]" = []
+    for line in [*diff.splitlines(), "diff --git"]:
+        if line.startswith("diff --git"):
+            if path and ok:
+                out[path] = (status or "modified", added)
+            m = _SECTION.fullmatch(line)
+            path, status, added, ok, hunk = (m.group(1) if m else ""), "", [], bool(m), False
+        elif line.startswith("@@"):
+            hunk = True
+        elif hunk and line[:1] in ("+", "-", " ", "\\", ""):
+            added += [line[1:]] if line[:1] == "+" else []
+        elif not hunk and _HEADER.match(line):
+            status = {"new": "added", "deleted": "deleted"}.get(line.split(" ")[0], status)
+        else:
+            ok = False
+    return out
+
+
+def _proven(diff: str, files: "tuple[str, ...]") -> frozenset[str]:
+    """The changed paths the diff proves are one of H1's exceptions."""
+    sections, proven = _sections(diff), set()
+    for f in files:
+        status, added = sections.get(f, ("", []))
+        if status == "deleted" and not added and not _HARD_FILES.search(f):
+            proven.add(f)
+        elif status == "added" and f.endswith(".sql") and not ((m := _PAIRED.search(f)) and m.group(2) == "down"):
+            pair = f[:-6] + "down.sql" if m else ""  # a down file is proven with its up
+            down = sections.get(pair, ("", []))
+            steps = (added, down[1]) if down[0] == "added" else None if pair else _split_down(added)
+            if steps and _undoes(*steps):
+                proven.update({f, pair} - {""})
+    return frozenset(proven)
+
+
+def _split_down(lines: "list[str]") -> "Optional[tuple[list[str], list[str]]]":
+    at = next((i for i, ln in enumerate(lines) if _DOWN_MARK.match(ln)), None)
+    return None if at is None else (lines[:at], lines[at + 1:])
+
+
+def _objects(lines: "list[str]", steps: tuple) -> "Optional[set[tuple[str, str, str]]]":
+    """(kind, name, table) per statement, or None when any statement is not one of ``steps``."""
+    text = " ".join(ln for ln in lines if not ln.lstrip().startswith("--"))
+    if not _PLAIN.fullmatch(text):
+        return None
+    text = re.sub(r" ?([(),;]) ?", r"\1", re.sub(r"\s+", " ", text))  # names compare exactly as written
+    found: "set[tuple[str, str, str]]" = set()
+    for stmt in (s.strip() for s in text.split(";")):
+        if stmt.lower() in ("", "begin", "commit", "start transaction"):
+            continue
+        hit = next(((kind, m) for kind, rx in steps if (m := rx.fullmatch(stmt))), None)
+        if hit is None or (hit[0] == "column" and steps is _UP_STEPS and "not" in hit[1].group(3).lower().split()):
+            return None  # NOT NULL is not a nullable column
+        kind, m = hit
+        a, b = m.group(1), m.group(2)
+        found.add((kind, f"{a}.{b}", a) if kind == "column" else (kind, a, b or a))  # an up index names its table
+    return found
+
+
+def _undoes(up: "list[str]", down: "list[str]") -> bool:
+    """The down step drops exactly what the up step created: every table, and every column or index not on one of
+    those tables (``drop table`` takes them along), and nothing else."""
+    made, dropped = _objects(up, _UP_STEPS), _objects(down, _DOWN_STEPS)
+    if not made or dropped is None:
+        return False
+    tables = {n for k, n, _ in made if k == "table"}
+    need = {(k, n) for k, n, t in made if k == "table" or t not in tables}
+    gone = {(k, n) for k, n, _ in dropped}
+    return need <= gone <= {(k, n) for k, n, _ in made}
 
 
 def is_merge_decision(text: str, mention: str) -> bool:
