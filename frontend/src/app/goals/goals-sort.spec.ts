@@ -1,7 +1,6 @@
 import {type GoalRow} from '../api/devclaw.model';
 import {sortGoals} from './goals-page.component';
 
-/* eslint-disable @typescript-eslint/naming-convention -- the wire shape of UsageTotals */
 const goal = (id: string, o: Partial<GoalRow>): GoalRow => ({
   id,
   projectId: 'p',
@@ -26,8 +25,6 @@ const goal = (id: string, o: Partial<GoalRow>): GoalRow => ({
   },
   ...o,
 });
-
-/* eslint-enable @typescript-eslint/naming-convention */
 
 describe('sortGoals', () => {
   it('puts open goals by last activity and closed goals by closedAt, newest first', () => {

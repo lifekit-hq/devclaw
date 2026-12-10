@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/naming-convention -- the host reports usage in snake_case */
 import {formatUsage} from './usage';
 
 const ONE = {

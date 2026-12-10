@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.10.0",
+      "date": null,
+      "notes": [
+        {
+          "text": "The console has the Lifekit look by default. Settings > Appearance has a Design choice to switch to Carbon, kept on this device.",
+          "owner": false
+        }
+      ],
+      "changes": []
+    },
+    {
       "version": "0.9.1",
       "date": null,
       "notes": [

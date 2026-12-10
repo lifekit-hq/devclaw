@@ -15,13 +15,14 @@ import {
   CmnShellService,
   CmnWhatsNewService,
   type CommandPaletteItem,
+  GATEWAY_ACCOUNT,
+  layoutAccountFor,
   type MenuItem,
   type NavItem,
   WHATS_NEW_MENU_ID,
+  whatsNewMenuItem,
 } from '@lifekit-hq/ui';
 
-import {SETTINGS_ROUTE} from '../account/account';
-import {AccountService} from '../account/account.service';
 import {GoalsFeed} from '../api/feeds';
 
 /** The console's four pages: the phone's tabs and the sidebar's entries. */
@@ -34,6 +35,9 @@ export const NAV_ITEMS: NavItem[] = [
 
 /** The phone's More tab: the account surface, which replaces the top bar's avatar there. */
 export const MORE_ROUTE = '/more';
+
+/** The account menu's Settings entry. */
+export const SETTINGS_ROUTE = '/settings';
 
 const PAGE_ITEMS: CommandPaletteItem[] = [
   ...NAV_ITEMS.map((item): CommandPaletteItem => ({
@@ -74,7 +78,6 @@ const SIGN_OUT_PALETTE_ITEM: CommandPaletteItem = {
       [navItems]="navItems"
       [paletteItems]="paletteItems()"
       [account]="layoutAccount()"
-      [accountPending]="pending()"
       [tabRoutes]="tabRoutes"
       [moreRoute]="moreRoute"
       [versionLabel]="whatsNew.versionLabel"
@@ -84,6 +87,7 @@ const SIGN_OUT_PALETTE_ITEM: CommandPaletteItem = {
       (paletteAction)="onPaletteAction($event)"
       (versionClick)="whatsNew.open()"
       (avatarMenuSelect)="onAccountItem($event)"
+      (signOut)="gateway.signOut()"
       brand="devclaw"
     >
       <lk-offline-banner cmnAppLayoutNotice />
@@ -101,15 +105,19 @@ export class AppShellComponent {
   private readonly router = inject(Router);
   private readonly shell = inject(CmnShellService);
   private readonly pullRefresh = inject(CmnPullRefreshService);
-  private readonly accounts = inject(AccountService);
   private readonly goals = inject(GoalsFeed);
 
+  protected readonly gateway = inject(GATEWAY_ACCOUNT);
   protected readonly whatsNew = inject(CmnWhatsNewService);
 
   protected readonly update = inject(AppUpdateService);
 
-  protected readonly layoutAccount = this.accounts.layoutAccount;
-  protected readonly pending = this.accounts.pending;
+  /** The gate's user as the layout takes it: identity, Settings, What's new and Sign out. */
+  protected readonly layoutAccount = computed(() =>
+    layoutAccountFor(this.gateway.user(), SETTINGS_ROUTE, [
+      whatsNewMenuItem(this.whatsNew.hasUnread()),
+    ])
+  );
   protected readonly tabRoutes = NAV_ITEMS.map(item => item.route);
   protected readonly moreRoute = MORE_ROUTE;
   /** Needs you carries the number of goals waiting on the owner. */
@@ -121,7 +129,7 @@ export class AppShellComponent {
     ...PAGE_ITEMS,
     ...(this.pullRefresh.available() ? [REFRESH_PALETTE_ITEM] : []),
     ...APPEARANCE_PALETTE_ITEMS,
-    ...(this.accounts.account() ? [SIGN_OUT_PALETTE_ITEM] : []),
+    ...(this.gateway.user() ? [SIGN_OUT_PALETTE_ITEM] : []),
   ]);
 
   // On the phone tab bar the shell does the navigating (last screen, scroll, pop to root on a
@@ -133,25 +141,18 @@ export class AppShellComponent {
     void this.router.navigateByUrl(item.route);
   }
 
-  // The layout navigates to a page entry and applies the appearance entries itself.
+  // The layout navigates to a page entry, applies the appearance entries and reports Sign out
+  // through (signOut) itself.
   protected onPaletteAction(id: string): void {
     if (id === REFRESH_ACTION_ID) {
       void this.pullRefresh.refresh();
-      return;
-    }
-    if (id === ACCOUNT_SIGN_OUT_ID) {
-      this.accounts.signOut();
     }
   }
 
-  // The layout navigates to Settings itself; Sign out and What's new are the app's.
+  // The layout navigates to Settings and reports Sign out itself; What's new is the app's.
   protected onAccountItem(item: MenuItem): void {
     if (item.id === WHATS_NEW_MENU_ID) {
       this.whatsNew.open();
-      return;
-    }
-    if (item.id === ACCOUNT_SIGN_OUT_ID) {
-      this.accounts.signOut();
     }
   }
 }

@@ -129,7 +129,7 @@
   root.setAttribute('data-theme', theme);
   try {
     var preset = localStorage.getItem('cmn-preset');
-    if (preset === 'carbon') root.removeAttribute('data-preset');
+    if (preset === 'lifekit') root.removeAttribute('data-preset');
     else if (preset && /^[a-z][a-z0-9-]*$/.test(preset)) root.setAttribute('data-preset', preset);
   } catch (e) {}
   try {
