@@ -47,11 +47,11 @@
     `NOT`, and `CREATE INDEX`. Its down step drops exactly those objects (a
     dropped table takes its columns and indexes), names compared as written.
     A quote (`"`, a backtick or `[`), an operator or an inline comment
-    anywhere in the file voids the proof, so `;` splits statements exactly.
+    inside a statement voids the proof, so `;` splits statements exactly.
   - The issue's hard words are excused only when every changed path is a
-    proven additive migration. Any unproven path makes the change hard, and so
-    does a deletion, an unreadable diff, a rename, a mode change or a section
-    that does not parse.
+    proven additive migration. A migration or `.sql` path the diff does not
+    prove is hard on its own: a deleted, modified or renamed one, a mode
+    change, a section that does not parse. An unreadable diff proves nothing.
 
 ## Decisions
 

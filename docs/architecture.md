@@ -173,7 +173,7 @@ an unreadable diff proves nothing. H1's deletion exception (a deletion after a
 verified result) is not implemented: `git revert` restores the file, not what
 deploying the deletion destroyed (a deleted Terraform file destroys its resource
 on apply, a pruned manifest deletes its volume, an ORM entity file drops its
-table), so every deletion waits for the owner's `merge`. Only `hard` changes the outcome: it posts a `block`
+table), so a deletion the text names waits for the owner's `merge`. Only `hard` changes the outcome: it posts a `block`
 record (`why=hard_to_reverse`) and waits for a comment mentioning the bot
 whose whole text is `merge` (`decide(goal, "merge")`), newer than that record
 and written by the account the host's own `gh` credential acts as (the one
