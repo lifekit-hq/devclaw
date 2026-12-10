@@ -57,6 +57,9 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Lint (ng lint)
         run: npm run lint
+        env:
+          # the drift check reads the latest @lifekit-hq/tokens from the registry
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Test (ng test, vitest runner)
         run: npm test
       - name: Build (ng build)

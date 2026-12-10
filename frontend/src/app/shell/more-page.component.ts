@@ -1,13 +1,11 @@
 import {ChangeDetectionStrategy, Component, inject} from '@angular/core';
 import {
-  ACCOUNT_SIGN_OUT_ID,
   CmnWhatsNewService,
   type MenuItem,
   MorePageComponent as KitMorePageComponent,
   WHATS_NEW_MENU_ID,
 } from '@lifekit-hq/ui';
 
-import {AccountService} from '../account/account.service';
 import {NAV_ITEMS} from './app-shell.component';
 
 /**
@@ -22,26 +20,23 @@ import {NAV_ITEMS} from './app-shell.component';
     <cmn-more-page
       [items]="navItems"
       [tabRoutes]="tabRoutes"
-      [account]="accounts.layoutAccount()"
       [versionLabel]="whatsNew.versionLabel"
       (itemSelect)="select($event)"
     />
   `,
 })
 export class MorePageComponent {
-  protected readonly accounts = inject(AccountService);
   protected readonly navItems = NAV_ITEMS;
   protected readonly tabRoutes = NAV_ITEMS.map(item => item.route);
   protected readonly whatsNew = inject(CmnWhatsNewService);
 
-  /** Settings is a link the kit follows itself; What's new and Sign out are the app's. */
+  /**
+   * The account comes from the layout. Settings is a link the kit follows itself and Sign out
+   * reaches the layout's (signOut); What's new is the app's.
+   */
   protected select(item: MenuItem): void {
     if (item.id === WHATS_NEW_MENU_ID) {
       this.whatsNew.open();
-      return;
-    }
-    if (item.id === ACCOUNT_SIGN_OUT_ID) {
-      this.accounts.signOut();
     }
   }
 }

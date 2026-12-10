@@ -1,5 +1,9 @@
 <!-- Plain notes for the "What's new" sheet, read by lifekit-whats-new. -->
 
+## 0.10.0
+
+- The console has the Lifekit look by default. Settings > Appearance has a Design choice to switch to Carbon, kept on this device.
+
 ## 0.9.1
 
 - Pages show a skeleton shaped like the page while they load, instead of a generic bar.

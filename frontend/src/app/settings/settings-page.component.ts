@@ -14,22 +14,21 @@ import {
   ButtonComponent,
   CheckboxComponent,
   FormFieldComponent,
+  GATEWAY_ACCOUNT,
   InputComponent,
   type InputType,
-  PageComponent,
   SelectComponent,
   type SelectOption,
   SettingRowComponent,
+  SettingsPageComponent as KitSettingsPageComponent,
   SettingsSectionComponent,
 } from '@lifekit-hq/ui';
 import {type Observable} from 'rxjs';
 
-import {AccountService} from '../account/account.service';
 import {type ControlState, type RunSchedule} from '../api/devclaw.model';
 import {DevclawApiService, errorText} from '../api/devclaw-api.service';
 import {ControlFeed} from '../api/feeds';
 import {inFuture} from '../shared/time';
-import {VERSION} from '../version';
 import {DispatchVerbs} from './dispatch-verbs.service';
 
 // The kit's `InputType` does not list `time` yet, but `cmn-input` binds the value straight to the
@@ -66,10 +65,10 @@ function sameSchedule(a: RunSchedule, b: RunSchedule): boolean {
 }
 
 /**
- * The standard settings page: Account (the gate's identity, read-only), Appearance (applies at
- * once and follows the account), the This devclaw controls (dispatch hold and the run
- * window, each its own section with its own Save) and About. Sections are direct children of the
- * settings page template, which owns the dividers.
+ * The standard settings page: the shared frame draws Account (the gate's identity, read-only),
+ * About and Session; between them come Appearance (applies at once and follows the account) and
+ * the This devclaw controls (dispatch hold and the run window, each its own section with its own
+ * Save). Sign out reaches the layout's (signOut).
  */
 @Component({
   selector: 'dc-settings-page',
@@ -81,31 +80,19 @@ function sameSchedule(a: RunSchedule, b: RunSchedule): boolean {
     FormFieldComponent,
     FormsModule,
     InputComponent,
-    PageComponent,
+    KitSettingsPageComponent,
     SelectComponent,
     SettingRowComponent,
     SettingsSectionComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <cmn-page kind="settings">
-      <cmn-settings-section heading="Account" caption="Signed in through the gate">
-        @if (accounts.account(); as account) {
-          @if (account.name !== account.email) {
-            <cmn-setting-row label="Name">
-              <span class="text-cmn-sm text-text-secondary">{{ account.name }}</span>
-            </cmn-setting-row>
-          }
-          <cmn-setting-row label="Email">
-            <span class="text-cmn-sm text-text-secondary">{{ account.email || 'Not shared' }}</span>
-          </cmn-setting-row>
-        } @else {
-          <cmn-setting-row label="Account">
-            <span class="text-cmn-sm text-text-secondary">Not signed in</span>
-          </cmn-setting-row>
-        }
-      </cmn-settings-section>
-
+    <!-- eslint-disable-next-line lifekit/page-root -- <cmn-settings-page> renders <cmn-page kind="settings"> itself; the rule's list of ready-made pages does not name it yet -->
+    <cmn-settings-page
+      [hide]="hidden()"
+      accountCaption="Signed in through the gate"
+      appName="devclaw"
+    >
       <cmn-settings-section heading="Appearance">
         <cmn-appearance-settings [appSeed]="appSeed" />
       </cmn-settings-section>
@@ -170,26 +157,7 @@ function sameSchedule(a: RunSchedule, b: RunSchedule): boolean {
           </div>
         </cmn-settings-section>
       }
-
-      <cmn-settings-section heading="About">
-        <cmn-setting-row label="Version">
-          <span class="text-cmn-sm text-text-secondary">v{{ version }}</span>
-        </cmn-setting-row>
-      </cmn-settings-section>
-
-      @if (accounts.account()) {
-        <cmn-settings-section heading="Session">
-          <cmn-setting-row
-            description="Ends your session here and at the gate."
-            label="Sign out of devclaw"
-          >
-            <cmn-button (clicked)="accounts.signOut()" variant="secondary" icon="LogOut">
-              Sign out
-            </cmn-button>
-          </cmn-setting-row>
-        </cmn-settings-section>
-      }
-    </cmn-page>
+    </cmn-settings-page>
   `,
 })
 export class SettingsPageComponent {
@@ -201,10 +169,14 @@ export class SettingsPageComponent {
     equal: sameSchedule,
   });
 
-  protected readonly accounts = inject(AccountService);
+  private readonly gateway = inject(GATEWAY_ACCOUNT);
+
+  /** Without a gate session there is nothing to sign out of, so Session is left out. */
+  protected readonly hidden = computed(() =>
+    this.gateway.user() ? {} : {session: 'No gate session to end.'}
+  );
   protected readonly timeType = TIME_TYPE;
   protected readonly appSeed = APP_SEEDS.dc.seed;
-  protected readonly version = VERSION;
   protected readonly feed = inject(ControlFeed);
   protected readonly control = computed(() => this.feed.state().data);
   protected readonly error = computed(() => this.verbError() ?? this.feed.state().error);
