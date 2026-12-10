@@ -441,10 +441,8 @@ ADDITIVE = ("-- +goose Up", "ALTER TABLE users ADD COLUMN nickname text;", "CREA
     ("## Done when\n- the suite no longer ships the retired snapshot fixtures",
      ("tests/test_legacy_snapshot.py", "docs/legacy.md")),
 ]] + [
-    # H1's exceptions (#1064), each proven by the PR's own diff: whole tracked files the PR deletes
-    # (dead code, backup copies), and a new SQL migration whose down step drops exactly what it adds
-    ("## Done when\n- delete the dead code", ("devclaw/legacy/v1.py",), _deleted("devclaw/legacy/v1.py")),
-    ("## Done when\n- delete the backup copies", ("config.yml.bak", "docs/old.md.orig"), _deleted("config.yml.bak") + _deleted("docs/old.md.orig")),
+    # H1's additive-migration exception (#1064), proven by the PR's own diff: a new SQL migration whose
+    # down step drops exactly what it adds
     ("## Done when\n- the migration 0004_add_nickname.sql adds a nullable `nickname` column to users, with a down step",
      ("db/migrations/0004_add_nickname.sql",), _added("db/migrations/0004_add_nickname.sql", *ADDITIVE)),
     ("## Done when\n- /health returns 200", ("db/migrations/0004_add_nickname.sql", "app/users.py"),
@@ -510,6 +508,10 @@ async def test_an_achieved_verdict_merges_and_closes(harness, body, files, diff)
     ("## Done when\n- delete the merged branches\n and the customer rows they referenced", ()),
     ("## Done when\n- delete the dead code\n\n and the legacy_sessions table it wrote to", ()),
 ]] + [
+    # H1's deletion exception is not implemented (#1064): a proven whole-file deletion still waits for the merge
+    ("## Done when\n- delete the dead code", ("devclaw/legacy/v1.py",), _deleted("devclaw/legacy/v1.py")),
+    ("## Done when\n- delete the backup copies", ("config.yml.bak", "docs/old.md.orig"), _deleted("config.yml.bak") + _deleted("docs/old.md.orig")),
+    ("## Done when\n- delete the staging database", ("infra/staging_db.tf",), _deleted("infra/staging_db.tf")),
     # an exception excuses only the object the diff proves it for (#1064): one unproven path, and the PR is hard
     ("## Done when\n- delete the dead code", ("devclaw/legacy/v1.py", "devclaw/users.py"),
      _deleted("devclaw/legacy/v1.py") + _edited("devclaw/users.py")),
@@ -529,6 +531,10 @@ async def test_an_achieved_verdict_merges_and_closes(harness, body, files, diff)
         (["CREATE TABLE a (x text DEFAULT '--'); DROP TABLE users; --", ");"], ["DROP TABLE a;"]),
         (["CREATE TABLE IF NOT EXISTS users (id int);"], ["DROP TABLE users;"]),
         (['CREATE TABLE "Users" (id int);'], ["DROP TABLE users;"]),
+        (['create table "q(a int);create table users(id int);create table x"(b int);'],
+         ['drop table if exists "q;drop table x";', "drop table users;"]),
+        (["create table t([a);create table users(id int);create table x(b] int);"],
+         ["drop table t;", "drop table users;", "drop table x;"]),
         (["ALTER TABLE users ADD COLUMN plan int, DROP COLUMN legacy;"], ["ALTER TABLE users DROP COLUMN plan;"]),
         (["ALTER TABLE users ADD COLUMN plan int;"], []),
     ]],

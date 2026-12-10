@@ -9,8 +9,9 @@ row conflict, no row) reaches the owner. No relay configured, or a relay that
 fails, is the old behaviour: the goal stops and the owner is pinged.
 
 Also here: the merge-edge blast radius (#979) — H1, the matrix row the
-hard-to-reverse merge wait rests on, with its two exceptions proven from the
-PR's own diff, never from the issue's words.
+hard-to-reverse merge wait rests on, with its additive-migration exception
+proven from the PR's own diff, never from the issue's words. Its deletion
+exception is not implemented: every deletion waits for the owner's merge.
 
 Imports only config: the goal layer calls it, it never calls back.
 """
@@ -38,20 +39,18 @@ _MERGE = re.compile(r"(decide:?\s*)?merge[.!]?", re.I)
 
 def classify(done_when: str, files: "tuple[str, ...]", diff: Optional[str] = None) -> str:
     """``hard`` / ``wide`` / ``reversible`` from the issues' text, the changed paths and the PR's unified diff. A
-    hard word anywhere in the text, or a migration or SQL path, is ``hard`` unless the diff proves the object it
-    acts on is one of H1's exceptions (#1064):
+    hard word anywhere in the text, or a migration or SQL path, is ``hard`` unless the diff proves the path is H1's
+    additive-migration exception (#1064): a NEW ``.sql`` file whose up step only creates tables, nullable columns
+    or indexes, and whose down step (after a ``-- … down`` comment line, or in the paired ``down.sql`` the same PR
+    adds) drops exactly those objects and nothing else.
 
-    - a deletion after a verified result: a whole tracked file the PR deletes, not a migration or SQL file, on a
-      head the done-gate judged achieved. ``git revert`` restores it exactly.
-    - an additive migration with a down step: a NEW ``.sql`` file whose up step only creates tables, nullable
-      columns or indexes, and whose down step (after a ``-- … down`` comment line, or in the paired ``down.sql``
-      the same PR adds) drops exactly those objects and nothing else.
-
-    Each exception excuses only its own path. The text's hard words are excused only when every changed path is,
-    because then the merge holds nothing else that could act on them. Anything the diff does not prove stays
-    ``hard``: an unreadable diff, a modified or renamed file, any other statement, a quote, comment or operator
-    inside a statement, a migration that is not plain SQL. A merged branch is not in a PR's diff, so a goal that
-    deletes branches waits as before."""
+    The exception excuses only its own path. The text's hard words are excused only when every changed path is a
+    proven additive migration, because then the merge holds nothing else that could act on them. Anything the diff
+    does not prove stays ``hard``: an unreadable diff, a modified, renamed or deleted file, any other statement, a
+    quote, an operator or an inline comment inside a statement, a migration that is not plain SQL. H1's deletion
+    exception (a deletion after a verified result) is not implemented: ``git revert`` restores the file, not what
+    deploying the deletion destroyed (a deleted Terraform file destroys its resource on apply, a pruned manifest
+    deletes its volume, an ORM entity file drops its table), so every deletion waits for the owner's merge."""
     proven = _proven(diff, files) if diff is not None else frozenset()
     if any(_HARD_FILES.search(f) and f not in proven for f in files) or (
             _HARD_WORDS.search(done_when) and not (files and all(f in proven for f in files))):
@@ -63,10 +62,10 @@ _SECTION = re.compile(r"diff --git a/(\S+) b/\1")
 _HEADER = re.compile(r"(index |--- |\+\+\+ |Binary files |(new|deleted) file mode )")
 _PAIRED = re.compile(r"(^|[/._-])(up|down)\.sql$")  # a migration pair: x.up.sql + x.down.sql, or up.sql + down.sql
 _DOWN_MARK = re.compile(r"\s*--.*\bdown\b", re.I)
-_PLAIN = re.compile(r"[\w\s(),.;\"`\[\]]*")  # no quote, operator or inline comment: ``;`` splits statements exactly
-_ID, _COL = r'([\w"`.]+)', r'([\w"`]+)'
+_PLAIN = re.compile(r"[\w\s(),.;]*")  # no quote, operator or inline comment: ``;`` splits statements exactly
+_ID, _COL = r"([\w.]+)", r"(\w+)"
 _UP_STEPS = (("table", re.compile(rf"create table {_ID}\(.*\)()", re.I)),
-             ("column", re.compile(rf"alter table {_ID} add column {_COL} ([a-z_]\w*(?: [a-z_]\w*)*(?:\(\d+(?:,\d+)?\))?(?:\[\])?)", re.I)),
+             ("column", re.compile(rf"alter table {_ID} add column {_COL} ([a-z_]\w*(?: [a-z_]\w*)*(?:\(\d+(?:,\d+)?\))?)", re.I)),
              ("index", re.compile(rf"create (?:unique )?index (?:concurrently )?{_COL} on {_ID}(?: using \w+)?\([^()]*\)", re.I)))
 _DOWN_STEPS = (("table", re.compile(rf"drop table (?:if exists )?{_ID}()", re.I)),
                ("column", re.compile(rf"alter table (?:if exists )?{_ID} drop column (?:if exists )?{_COL}", re.I)),
@@ -98,13 +97,11 @@ def _sections(diff: str) -> "dict[str, tuple[str, list[str]]]":
 
 
 def _proven(diff: str, files: "tuple[str, ...]") -> frozenset[str]:
-    """The changed paths the diff proves are one of H1's exceptions."""
+    """The changed paths the diff proves are H1's additive-migration exception."""
     sections, proven = _sections(diff), set()
     for f in files:
         status, added = sections.get(f, ("", []))
-        if status == "deleted" and not added and not _HARD_FILES.search(f):
-            proven.add(f)
-        elif status == "added" and f.endswith(".sql") and not ((m := _PAIRED.search(f)) and m.group(2) == "down"):
+        if status == "added" and f.endswith(".sql") and not ((m := _PAIRED.search(f)) and m.group(2) == "down"):
             pair = f[:-6] + "down.sql" if m else ""  # a down file is proven with its up
             down = sections.get(pair, ("", []))
             steps = (added, down[1]) if down[0] == "added" else None if pair else _split_down(added)
