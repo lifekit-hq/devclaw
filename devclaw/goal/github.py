@@ -222,10 +222,14 @@ async def pr_facts(repo_url: str, branch: str) -> PrFacts:
     return PrFacts("open", number, url, head, base, ci, detail, failing, logs)
 
 
-async def pr_files(repo_url: str, number: int) -> Optional[tuple[str, ...]]:
+async def pr_diff(repo_url: str, number: int, *flags: str) -> Optional[str]:
     slug = owner_repo(repo_url)
-    rc, out = await gh("pr", "diff", str(number), "--repo", slug or "", "--name-only")
-    return tuple(out.splitlines()) if slug and rc == 0 else None
+    rc, out = await gh("pr", "diff", str(number), "--repo", slug or "", *flags)
+    return out if slug and rc == 0 else None
+
+
+async def pr_files(repo_url: str, number: int) -> Optional[tuple[str, ...]]:
+    return None if (out := await pr_diff(repo_url, number, "--name-only")) is None else tuple(out.splitlines())
 
 
 async def pr_tree(repo_url: str, base: str) -> Optional[frozenset[str]]:
