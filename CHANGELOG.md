@@ -2,6 +2,26 @@
 
 All notable changes to devclaw. Newest first. One release candidate tagged (`v0.1.0-rc.1`); every section is dated by the day its work landed on `main`.
 
+## [2.11.0](https://github.com/lifekit-hq/devclaw/compare/v2.10.0...v2.11.0) (2026-12-10)
+
+
+### Features
+
+* **frontend:** move the console to lifekit-common 6 with the Lifekit look and shared account ([#1150](https://github.com/lifekit-hq/devclaw/issues/1150)) ([8181d51](https://github.com/lifekit-hq/devclaw/commit/8181d5138726eb11bf6c8cc62f9c19484f83855a))
+* **goal:** file goal stops with fleet-policy decide through the kit-relay ([#1140](https://github.com/lifekit-hq/devclaw/issues/1140)) ([4568069](https://github.com/lifekit-hq/devclaw/commit/4568069a9d6fa7a2a31fa2d90eb950d344b1a46c))
+* **goal:** honour H1's additive-migration exception, proven from the PR's diff ([#1149](https://github.com/lifekit-hq/devclaw/issues/1149)) ([2988287](https://github.com/lifekit-hq/devclaw/commit/29882872abaa9cde858e858f834f48e4440116fb))
+
+
+### Bug Fixes
+
+* **frontend:** collapse session events behind a show button and native disclosure rows ([#1141](https://github.com/lifekit-hq/devclaw/issues/1141)) ([b000faf](https://github.com/lifekit-hq/devclaw/commit/b000faf1518069b6303487b4ccf9e17ba4ed379c))
+* **goal:** export every owner-waiting host stop as input-required ([#1148](https://github.com/lifekit-hq/devclaw/issues/1148)) ([956be84](https://github.com/lifekit-hq/devclaw/commit/956be848a35cc6406cc1f3e6a67f86b1c4b00f37))
+
+
+### Documentation
+
+* add the devclaw session data contract ([#1147](https://github.com/lifekit-hq/devclaw/issues/1147)) ([c11efe4](https://github.com/lifekit-hq/devclaw/commit/c11efe42b4c3062d99fbded3bf54ebe12d6cd901)), closes [#1146](https://github.com/lifekit-hq/devclaw/issues/1146)
+
 ## [2.10.0](https://github.com/lifekit-hq/devclaw/compare/v2.9.0...v2.10.0) (2026-12-02)
 
 
