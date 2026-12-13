@@ -40,6 +40,9 @@ repo).
   lookup fails, it is kept.
 - The snapshot commits with `--no-verify`: a repository hook must not decide
   whether interrupted work survives.
+- The snapshot stages in a private copy of the index, so a killed git's
+  `index.lock` cannot stop it. The host removes no lock: placement fails and
+  deletes nothing until the lock is gone.
 
 ## Rejected
 

@@ -374,7 +374,7 @@ async def prepare_workspace(
     # task), then keep the local branch's unpushed work, reset it to its remote
     # tip, OR create it fresh from the default branch. The reset goes first
     # because `clean` needs no index lock: where git cannot write the index (a
-    # killed git left index.lock, so no snapshot was taken) nothing is deleted.
+    # killed git left index.lock) nothing is deleted.
     rc, out = await _run("git", "reset", "--hard", cwd=workspace_dir)
     if rc != 0:
         raise WorkspaceError(f"git reset --hard failed: {out[-300:]}")
