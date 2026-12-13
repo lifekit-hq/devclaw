@@ -58,7 +58,7 @@ async def _ping(ctx: TickContext, text: str) -> None:
 async def _spawn(ctx: TickContext, goal: Goal, world: World, kind: str, outcome: str, refused: str = "") -> str:
     """Create the row inside one transaction with the fingerprint it was given,
     in the goal's leased worktree. No worktree, no session: the row settles
-    ``INTERRUPTED`` with the lease error, so the next tick tries again."""
+    ``INTERRUPTED`` with the lease error and is retried, up to ``UNPLACED_ROWS``."""
     checkout, unplaced = goal.workspace_dir, None
     try:
         checkout = await ctx.lease(goal.workspace_dir, goal.repo_url, goal.id)
