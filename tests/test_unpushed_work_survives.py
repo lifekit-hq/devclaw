@@ -115,13 +115,29 @@ async def test_unpushed_goal_work_reaches_the_next_session_and_no_review(tmp_pat
     _git(other, "push", "origin", "goal/x")
     assert await session() == delivered | {"elsewhere"}
 
-    # origin dropped the branch after its PR merged: the local commits are spent (#394)
-    spent = _git(ws, "rev-parse", "goal/x")
+    # origin dropped the branch and the merged-PR lookup fails: lost work cannot be recovered
     _git(other, "push", "origin", "--delete", "goal/x")
+    answer = [1, "gh: could not resolve host"]
+    real_run = workspace._run
 
-    async def merged(*_a):
-        return spent
+    async def github(*cmd, **kwargs):
+        if cmd[:3] == ("git", "remote", "get-url"):
+            return 0, "git@github.com:o/r.git"
+        if cmd[0] == "gh":
+            return tuple(answer)
+        return await real_run(*cmd, **kwargs)
 
-    monkeypatch.setattr(workspace, "_merged_pr_head", merged)
+    monkeypatch.setattr(workspace, "_run", github)
+    assert await session() == delivered | {"elsewhere"}
+
+    # a merged PR means the local commits are spent (#394), whatever head GitHub merged
+    answer[:] = 0, _git(ws, "rev-parse", "goal/x")
     assert await session() == {"base"}
+    for github_only in (False, True):
+        answer[:] = 0, ""
+        todo.append(failed_hand_off)
+        await session()
+        rebased = _git(ws, "commit-tree", "goal/x^{tree}", "-p", "origin/main", "-m", "rebased")
+        answer[:] = 0, "f" * 40 if github_only else rebased
+        assert await session() == {"base"}
     store.close()

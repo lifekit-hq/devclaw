@@ -285,8 +285,9 @@ async def _holds_unpushed(
 ) -> bool:
     """Whether the local ``branch`` holds work the next session must start from
     (#1152). With the branch on origin, local is strictly ahead of it; without,
-    local has commits of its own beyond ``start_ref`` that no merged PR already
-    carries. Behind or diverged is False: origin's tip wins."""
+    local has commits of its own beyond ``start_ref`` and no merged PR is found
+    for it (a failed lookup keeps the work). Behind or diverged is False:
+    origin's tip wins."""
     local = f"refs/heads/{branch}"
     rc, count = await _run("git", "rev-list", "--count", f"{start_ref}..{local}", cwd=workspace_dir)
     if rc != 0 or count == "0":
@@ -295,11 +296,7 @@ async def _holds_unpushed(
         rc, _ = await _run("git", "merge-base", "--is-ancestor", start_ref, local, cwd=workspace_dir)
         return rc == 0
     # origin dropped a merged branch: its commits are spent (#394), not unpushed
-    merged_head = await _merged_pr_head(workspace_dir, branch, default_branch)
-    if merged_head is None:
-        return True
-    rc, _ = await _run("git", "merge-base", "--is-ancestor", local, merged_head, cwd=workspace_dir)
-    return rc != 0
+    return await _merged_pr_head(workspace_dir, branch, default_branch) is None
 
 
 async def prepare_workspace(

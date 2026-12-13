@@ -35,8 +35,9 @@ repo).
 
 ## Requirements
 
-- The #394 merged-PR re-seed behaves as before. A local branch whose commits a
-  merged PR already carries, with the origin branch gone, is spent, not kept.
+- The #394 merged-PR re-seed behaves as before. With the origin branch gone, a
+  local branch with a merged PR is spent, whatever head was merged; when the
+  lookup fails, it is kept.
 - The snapshot commits with `--no-verify`: a repository hook must not decide
   whether interrupted work survives.
 
