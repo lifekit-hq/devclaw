@@ -254,9 +254,8 @@ class StateStore(ControlPlaneMixin, EventsMixin, GoalsMixin, PreferencesMixin):
             ).fetchone()
         return row is not None
 
-    def reset_running_to_pending(self, *, keep_tree: "set[str] | None" = None) -> list[str]:
-        """Crash recovery — once at startup, before any scheduling. A row in
-        ``keep_tree`` is counted as paused, so its rerun does not place the branch."""
+    def reset_running_to_pending(self) -> list[str]:
+        """Crash recovery — once at startup, before any scheduling."""
         with self._lock:
             ids = [r["id"] for r in self._db.execute(
                 "SELECT id FROM tasks WHERE status = 'running'").fetchall()]
@@ -264,8 +263,6 @@ class StateStore(ControlPlaneMixin, EventsMixin, GoalsMixin, PreferencesMixin):
                 # session_id cleared: a session a restart killed is never resumed (#1152)
                 self._db.execute("UPDATE tasks SET status = 'pending', started_at = NULL, session_id = NULL "
                                  "WHERE status = 'running'")
-                self._db.executemany("UPDATE tasks SET pause_count = pause_count + 1 WHERE id = ?",
-                                     [(i,) for i in keep_tree or ()])
                 self._commit()
         return ids
 

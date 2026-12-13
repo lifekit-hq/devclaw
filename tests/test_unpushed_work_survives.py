@@ -125,8 +125,8 @@ async def test_unpushed_goal_work_reaches_the_next_session_and_no_review(tmp_pat
     assert "unsaved" in await session()
     assert (ws / "base").read_text() == "edited"
 
-    # a killed git left a ref lock: no snapshot can be committed, so the restarted row reads the tree as
-    # it was left, and a later placement under the lock deletes nothing
+    # a killed git left a ref lock: no snapshot can be committed, and placement under the lock fails
+    # without deleting anything
     for ref in ("HEAD", "refs/heads/goal/x"):
         lock = ws / ".git" / f"{ref}.lock"
         lock.parent.mkdir(parents=True, exist_ok=True)
@@ -142,10 +142,7 @@ async def test_unpushed_goal_work_reaches_the_next_session_and_no_review(tmp_pat
         queue.recover()
         queue.pump()
         await queue.drain()
-        assert len(seen) == ran + 1 and "untracked" in seen[-1] and resumes[-1] is None
-        store.clear_workspace_break(str(ws))
-        queue.submit(kind="implement_feature", workspace_dir=str(ws), goal="g", target_branch="goal/x")
-        await queue.drain()
+        assert len(seen) == ran
         assert (ws / "base").read_text() == ref and (ws / "untracked").exists()
         lock.unlink()
 
@@ -171,14 +168,12 @@ async def test_unpushed_goal_work_reaches_the_next_session_and_no_review(tmp_pat
     monkeypatch.setattr(workspace, "_run", github)
     assert await session() == delivered | {"elsewhere"}
 
-    # a merged PR means the local commits are spent (#394), whatever head GitHub merged
-    answer[:] = 0, _git(ws, "rev-parse", "goal/x")
+    # a merged PR means the commits from before its merge are spent (#394), whatever head GitHub merged
+    merge = _git(ws, "commit-tree", "origin/main^{tree}", "-p", "origin/main", "-m", "merge")
+    _git(ws, "push", "origin", f"{merge}:main")
+    answer[:] = 0, f"{'f' * 40} {merge}"
+    todo.append(failed_hand_off)
     assert await session() == {"base"}
-    for github_only in (False, True):
-        answer[:] = 0, ""
-        todo.append(failed_hand_off)
-        await session()
-        rebased = _git(ws, "commit-tree", "goal/x^{tree}", "-p", "origin/main", "-m", "rebased")
-        answer[:] = 0, "f" * 40 if github_only else rebased
-        assert await session() == {"base"}
+    # ...while the ones built on the merge commit are unpushed work
+    assert await session() == {"base", "unshipped"}
     store.close()

@@ -140,11 +140,11 @@ Placing the branch keeps the next session's starting point (#1152): a local goal
 branch strictly ahead of `origin/<branch>`, or with commits of its own while
 origin has no such branch, is kept; behind or diverged, origin's tip wins. A
 review reads origin's tip on a detached HEAD and leaves the local branch alone.
-A branch whose PR merged is re-seeded as spent (#394). Dirty work reaches the
+A branch whose PR merged is re-seeded (#394): its commits from before the merge
+are spent, those built on the merge commit are kept. Dirty work reaches the
 branch as a `wip(devclaw)` commit when a session is interrupted, and at startup
-for each row a restart orphaned; that row reruns in a fresh session. Where that
-commit fails (a killed git left a ref lock), the row reruns in the tree as it is.
-Placement under a leftover lock fails and deletes nothing.
+for each row a restart orphaned; that row reruns in a fresh session. Placement
+under a leftover git lock fails and deletes nothing.
 
 | Result | Exit | Row |
 |---|---|---|

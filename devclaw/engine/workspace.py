@@ -170,11 +170,11 @@ async def _default_branch(workspace_dir: str) -> str:
     return "main"
 
 
-async def _merged_pr_head(
+async def _merged_pr(
     workspace_dir: str, branch: str, base_branch: str
-) -> str | None:
-    """The head SHA of the most recently MERGED GitHub PR from ``branch``
-    INTO ``base_branch``, or None when there is none / it cannot be
+) -> "tuple[str, str] | None":
+    """``(head SHA, merge commit SHA)`` of the most recently MERGED GitHub PR
+    from ``branch`` INTO ``base_branch``, or None when there is none / it cannot be
     determined. This is the #394 re-seed signal: git alone cannot tell that a
     squash-merge landed a branch's content (the squashed commit is
     patch-equivalent to nothing on the branch), so we ask GitHub. The
@@ -190,13 +190,14 @@ async def _merged_pr_head(
     rc, out = await _run(
         "gh", "pr", "list", "--head", branch, "--base", base_branch,
         "--state", "merged",
-        "--limit", "1", "--json", "headRefOid", "--jq", ".[0].headRefOid",
+        "--limit", "1", "--json", "headRefOid,mergeCommit",
+        "--jq", r'.[0] | "\(.headRefOid) \(.mergeCommit.oid)"',
         cwd=workspace_dir,
     )
     if rc != 0:
         return None
-    sha = out.strip()
-    return sha if re.fullmatch(r"[0-9a-f]{40}", sha) else None
+    found = re.fullmatch(r"([0-9a-f]{40}) ([0-9a-f]{40})", out.strip())
+    return (found[1], found[2]) if found else None
 
 
 async def _reseed_merged_branch(
@@ -285,9 +286,9 @@ async def _holds_unpushed(
 ) -> bool:
     """Whether the local ``branch`` holds work the next session must start from
     (#1152). With the branch on origin, local is strictly ahead of it; without,
-    local has commits of its own beyond ``start_ref`` and no merged PR is found
-    for it (a failed lookup keeps the work). Behind or diverged is False:
-    origin's tip wins."""
+    local has commits of its own beyond ``start_ref`` that no merged PR has
+    spent: none is found (a failed lookup keeps the work), or local is built on
+    its merge commit. Behind or diverged is False: origin's tip wins."""
     local = f"refs/heads/{branch}"
     rc, count = await _run("git", "rev-list", "--count", f"{start_ref}..{local}", cwd=workspace_dir)
     if rc != 0 or count == "0":
@@ -295,8 +296,12 @@ async def _holds_unpushed(
     if on_origin:
         rc, _ = await _run("git", "merge-base", "--is-ancestor", start_ref, local, cwd=workspace_dir)
         return rc == 0
-    # origin dropped a merged branch: its commits are spent (#394), not unpushed
-    return await _merged_pr_head(workspace_dir, branch, default_branch) is None
+    merged = await _merged_pr(workspace_dir, branch, default_branch)
+    if merged is None:
+        return True
+    # commits from before the merge are spent (#394); those built on it are not
+    rc, _ = await _run("git", "merge-base", "--is-ancestor", merged[1], local, cwd=workspace_dir)
+    return rc == 0
 
 
 async def prepare_workspace(
@@ -409,9 +414,9 @@ async def prepare_workspace(
         # prep — a merged-then-reused feature branch there must never be
         # deleted or history-rewritten out from under its owner.
         if branch.startswith("goal/"):
-            merged_head = await _merged_pr_head(workspace_dir, branch, default_branch)
-            if merged_head is not None and await _reseed_merged_branch(
-                workspace_dir, branch, default_branch, merged_head
+            merged = await _merged_pr(workspace_dir, branch, default_branch)
+            if merged is not None and await _reseed_merged_branch(
+                workspace_dir, branch, default_branch, merged[0]
             ):
                 return branch
     # A branch not on origin yet starts from origin/<default>, the same point a

@@ -36,15 +36,16 @@ repo).
 ## Requirements
 
 - The #394 merged-PR re-seed behaves as before. With the origin branch gone, a
-  local branch with a merged PR is spent, whatever head was merged; when the
-  lookup fails, it is kept.
+  local branch with a merged PR is spent, whatever head was merged, unless it is
+  built on that PR's merge commit; when the lookup fails, it is kept.
 - The snapshot commits with `--no-verify`: a repository hook must not decide
   whether interrupted work survives.
 - The snapshot stages in a private copy of the index, so a killed git's
   `index.lock` cannot stop it. The host removes no lock: placement fails and
   deletes nothing until the lock is gone.
-- A lock on HEAD or the branch ref does stop the snapshot commit. The orphaned
-  row then reruns in the tree as it was left, without placing the branch.
+- A lock on HEAD or the branch ref does stop the snapshot commit. Placement then
+  fails and deletes nothing; once the lock is removed, the next placement drops
+  the uncommitted work (known limit, #1155).
 
 ## Rejected
 

@@ -137,18 +137,13 @@ class TaskQueue(SettleMixin, AdmissionMixin):
         """Once at startup: reset rows left ``running`` by a dead process to
         ``pending``, each to rerun in a fresh session (no ``--resume``). An
         implement row's dirty tree is committed first, so placing its branch
-        for the rerun cannot delete it (#1152). Where that commit fails (a
-        killed git left a ref lock), the tree is the only copy: the rerun reads
-        it as it is, with no placement."""
-        uncommitted: set[str] = set()
+        for the rerun cannot delete it (#1152)."""
         for row in self._store.list_tasks(status="running", limit=1000):
             if row.target_branch and row.kind != "review_repository":
                 wip = _wip_commit_sync(row.workspace_dir,
                                        f"wip(devclaw): interrupted by a restart (session {row.id[:8]})")
                 sys.stderr.write(f"task-queue: orphaned session {row.id} snapshot: {wip}\n")
-                if wip not in ("committed", "clean tree", "not a git repo"):
-                    uncommitted.add(row.id)
-        reaped = self._store.reset_running_to_pending(keep_tree=uncommitted)
+        reaped = self._store.reset_running_to_pending()
         for tid in reaped:
             self._store.append_event(
                 task_id=tid, type="reaped", source="devclaw",
