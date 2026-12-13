@@ -3,6 +3,7 @@ session, a failed hand-off or a restart never makes a goal rebuild from zero, an
 still reads the delivered head. Real git: a bare origin and one goal checkout."""
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -108,43 +109,40 @@ async def test_unpushed_goal_work_reaches_the_next_session_and_no_review(tmp_pat
     await queue.drain()
     assert seen[-1] == delivered | {"ahead", "at-restart", "at-restart-2"}
 
-    # a killed git left its index lock: nothing is deleted, and the work is there once the lock goes
-    lock = ws / ".git" / "index.lock"
-    lock.touch()
-    (ws / "unsaved").write_text("uncommitted")
-    (ws / "base").write_text("edited")
-    store.create_task(id="orphan3", kind="implement_feature", workspace_dir=str(ws), goal="g",
-                      target_branch="goal/x")
-    store.claim_pending("orphan3")
-    store.clear_workspace_break(str(ws))
-    queue.recover()
-    queue.pump()
-    await queue.drain()
-    assert (ws / "unsaved").exists()
-    lock.unlink()
-    assert "unsaved" in await session()
-    assert (ws / "base").read_text() == "edited"
-
-    # a killed git left a ref lock: no snapshot can be committed, and placement under the lock fails
-    # without deleting anything
-    for ref in ("HEAD", "refs/heads/goal/x"):
-        lock = ws / ".git" / f"{ref}.lock"
+    # a restart during a git write left its lock: recovery removes it, and the snapshot keeps every
+    # file it can, past a nested repository git cannot add
+    subprocess.run(["git", "init", str(ws / "nested")], check=True, capture_output=True)
+    for n, name in enumerate(("index.lock", "HEAD.lock", "refs/heads/goal/x.lock")):
+        lock = ws / ".git" / name
         lock.parent.mkdir(parents=True, exist_ok=True)
         lock.touch()
-        (ws / "base").write_text(ref)
-        (ws / "untracked").write_text("uncommitted")
-        orphan = f"orphan {ref}"
-        store.create_task(id=orphan, kind="implement_feature", workspace_dir=str(ws), goal="g",
+        (ws / "base").write_text(f"edited under {name}")
+        (ws / f"unsaved-{n}").write_text("uncommitted")
+        store.create_task(id=f"locked-{n}", kind="implement_feature", workspace_dir=str(ws), goal="g",
                           target_branch="goal/x")
-        store.claim_pending(orphan)
+        store.claim_pending(f"locked-{n}")
         store.clear_workspace_break(str(ws))
         ran = len(seen)
         queue.recover()
+        assert not lock.exists()
         queue.pump()
         await queue.drain()
-        assert len(seen) == ran
-        assert (ws / "base").read_text() == ref and (ws / "untracked").exists()
-        lock.unlink()
+        assert len(seen) == ran + 1 and f"unsaved-{n}" in seen[-1]
+        assert (ws / "base").read_text() == f"edited under {name}"
+    shutil.rmtree(ws / "nested")
+
+    # an orphaned review's lock goes too: it would wedge the goal the same way
+    lock = ws / ".git" / "HEAD.lock"
+    lock.touch()
+    store.create_task(id="locked-review", kind="review_repository", workspace_dir=str(ws), goal="g",
+                      target_branch="goal/x")
+    store.claim_pending("locked-review")
+    store.clear_workspace_break(str(ws))
+    queue.recover()
+    assert not lock.exists()
+    queue.pump()
+    await queue.drain()
+    assert seen[-1] == delivered
 
     # diverged: origin's tip wins
     _git(other, "fetch", "origin")
