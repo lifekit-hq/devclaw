@@ -125,6 +125,30 @@ async def test_unpushed_goal_work_reaches_the_next_session_and_no_review(tmp_pat
     assert "unsaved" in await session()
     assert (ws / "base").read_text() == "edited"
 
+    # a killed git left a ref lock: no snapshot can be committed, so the restarted row reads the tree as
+    # it was left, and a later placement under the lock deletes nothing
+    for ref in ("HEAD", "refs/heads/goal/x"):
+        lock = ws / ".git" / f"{ref}.lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.touch()
+        (ws / "base").write_text(ref)
+        (ws / "untracked").write_text("uncommitted")
+        orphan = f"orphan {ref}"
+        store.create_task(id=orphan, kind="implement_feature", workspace_dir=str(ws), goal="g",
+                          target_branch="goal/x")
+        store.claim_pending(orphan)
+        store.clear_workspace_break(str(ws))
+        ran = len(seen)
+        queue.recover()
+        queue.pump()
+        await queue.drain()
+        assert len(seen) == ran + 1 and "untracked" in seen[-1] and resumes[-1] is None
+        store.clear_workspace_break(str(ws))
+        queue.submit(kind="implement_feature", workspace_dir=str(ws), goal="g", target_branch="goal/x")
+        await queue.drain()
+        assert (ws / "base").read_text() == ref and (ws / "untracked").exists()
+        lock.unlink()
+
     # diverged: origin's tip wins
     _git(other, "fetch", "origin")
     _git(other, "checkout", "-b", "goal/x", "origin/goal/x")

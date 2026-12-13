@@ -43,6 +43,8 @@ repo).
 - The snapshot stages in a private copy of the index, so a killed git's
   `index.lock` cannot stop it. The host removes no lock: placement fails and
   deletes nothing until the lock is gone.
+- A lock on HEAD or the branch ref does stop the snapshot commit. The orphaned
+  row then reruns in the tree as it was left, without placing the branch.
 
 ## Rejected
 

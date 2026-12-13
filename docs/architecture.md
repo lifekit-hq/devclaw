@@ -142,7 +142,9 @@ origin has no such branch, is kept; behind or diverged, origin's tip wins. A
 review reads origin's tip on a detached HEAD and leaves the local branch alone.
 A branch whose PR merged is re-seeded as spent (#394). Dirty work reaches the
 branch as a `wip(devclaw)` commit when a session is interrupted, and at startup
-for each row a restart orphaned; that row reruns in a fresh session.
+for each row a restart orphaned; that row reruns in a fresh session. Where that
+commit fails (a killed git left a ref lock), the row reruns in the tree as it is.
+Placement under a leftover lock fails and deletes nothing.
 
 | Result | Exit | Row |
 |---|---|---|

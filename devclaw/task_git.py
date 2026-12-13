@@ -78,7 +78,7 @@ def _wip_commit_sync(host_dir: str, message: str) -> str:
             if commit.returncode != 0:
                 return f"git commit failed: {(commit.stderr or '').strip()[:120]}"
         # bring the real index up to the snapshot; under a stale lock this fails, and the
-        # next placement's `reset --hard` does it once the lock is gone
+        # next placement's `reset` does it once the lock is gone
         run("reset", "-q")
         return "committed"
     except (OSError, subprocess.SubprocessError) as err:
