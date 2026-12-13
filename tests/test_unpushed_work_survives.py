@@ -108,6 +108,21 @@ async def test_unpushed_goal_work_reaches_the_next_session_and_no_review(tmp_pat
     await queue.drain()
     assert seen[-1] == delivered | {"ahead", "at-restart", "at-restart-2"}
 
+    # a killed git left its index lock: no snapshot can be taken, so placement deletes nothing
+    lock = ws / ".git" / "index.lock"
+    lock.touch()
+    (ws / "unsaved").write_text("uncommitted")
+    store.create_task(id="orphan3", kind="implement_feature", workspace_dir=str(ws), goal="g",
+                      target_branch="goal/x")
+    store.claim_pending("orphan3")
+    store.clear_workspace_break(str(ws))
+    queue.recover()
+    queue.pump()
+    await queue.drain()
+    assert (ws / "unsaved").exists()
+    lock.unlink()
+    (ws / "unsaved").unlink()
+
     # diverged: origin's tip wins
     _git(other, "fetch", "origin")
     _git(other, "checkout", "-b", "goal/x", "origin/goal/x")

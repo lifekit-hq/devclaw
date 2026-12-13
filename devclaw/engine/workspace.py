@@ -372,12 +372,14 @@ async def prepare_workspace(
 
     # Goal-branch path. Start clean (drop any untracked debris from a prior
     # task), then keep the local branch's unpushed work, reset it to its remote
-    # tip, OR create it fresh from the default branch.
-    rc, _ = await _run(*_CLEAN_CMD, cwd=workspace_dir)
+    # tip, OR create it fresh from the default branch. The reset goes first
+    # because `clean` needs no index lock: where git cannot write the index (a
+    # killed git left index.lock, so no snapshot was taken) nothing is deleted.
+    rc, out = await _run("git", "reset", "--hard", cwd=workspace_dir)
     if rc != 0:
-        # clean failure is rare and not load-bearing here — log via the error
-        # below if a subsequent op trips on residue.
-        pass
+        raise WorkspaceError(f"git reset --hard failed: {out[-300:]}")
+    # a clean failure is not load-bearing: a later op trips on real residue
+    await _run(*_CLEAN_CMD, cwd=workspace_dir)
 
     rc_remote, _ = await _run(
         "git", "rev-parse", "--verify", "--quiet", f"origin/{branch}",
