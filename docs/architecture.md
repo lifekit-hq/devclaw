@@ -75,7 +75,9 @@ advances once it executes, and which never spawns a coding session:
    (the session already ran what CI runs; a red CI is an environment gap).
 7. Last exit `INTERRUPTED` → spawn a fresh session of the same kind (a code
    session continues the unfinished work from the goal branch; an interrupted
-   review is a review again).
+   review is a review again). When the newest four
+   task rows all failed to place the branch (`workspace prep failed`), no
+   session can run: the stop is filed and posted like any other (#1159).
 8. Last exit `REVIEW` on the head the review read → post the verdict once;
    achieved → squash-merge and close (a hard-to-reverse change first posts a
    `hard_to_reverse` block and merges only after the owner answers `merge`);
@@ -228,7 +230,7 @@ posted again once for it, with no session spawned. The class is never stored
 
 ### What the host stores (pillar 5)
 
-`goals` (identity, `last_seen`, outcome, `size`: S/M/L, set once at goal start, `plan_state`: clarifying → planned (→ clarifying to reopen) → approved → executing → done, any other move raises; a goal `create_goal` starts is already `executing` and an achieved close moves it to `done`, and the `parent_issue` link: repo + number, and the goal's `stall`: the kind, text and `since` of a non-progressing state the last tick left it in — `ci pending`, `unreadable`, `unleased`, or an owner-waiting host stop — `hard to reverse`, `SCOPE_EXCEEDED`, `DONE without a PR`, `done-gate unreadable twice` / `unreadable` / `question` / `refused`, `red CI after a green local verify` (`OWNER_STALLS`; only a session's own `BLOCKED` question is not stored, the export reads it from the last exit; #1072) — rewritten or cleared by every tick (`records_stall` in `state_store/goals.py`; `since` is kept while the kind repeats; a running, held, capped or blocked tick leaves it as it was, except that a blocked one clears a leftover `unreadable`). The console's attention row and the `devclaw tasks --json` envelope read it, #1066), `decisions`, `tasks` + `events`
+`goals` (identity, `last_seen`, outcome, `size`: S/M/L, set once at goal start, `plan_state`: clarifying → planned (→ clarifying to reopen) → approved → executing → done, any other move raises; a goal `create_goal` starts is already `executing` and an achieved close moves it to `done`, and the `parent_issue` link: repo + number, and the goal's `stall`: the kind, text and `since` of a non-progressing state the last tick left it in — `ci pending`, `unreadable`, `unleased`, or an owner-waiting host stop — `hard to reverse`, `SCOPE_EXCEEDED`, `DONE without a PR`, `done-gate unreadable twice` / `unreadable` / `question` / `refused`, `red CI after a green local verify`, `workspace prep failed` (the newest four task rows all failed to place the branch; `OWNER_STALLS`; only a session's own `BLOCKED` question is not stored, the export reads it from the last exit; #1072) — rewritten or cleared by every tick (`records_stall` in `state_store/goals.py`; `since` is kept while the kind repeats; a running, held, capped or blocked tick leaves it as it was, except that a blocked one clears a leftover `unreadable`). The console's attention row and the `devclaw tasks --json` envelope read it, #1066), `decisions`, `tasks` + `events`
 (the execution record), `meta` (the pause, the hold, the window, the dial,
 the deploy intent, the ping outbox: pings the relay refused, re-sent at the
 start of each tick, `loom/outbox.py`), and `user_preferences`: the console's appearance per gate
