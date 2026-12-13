@@ -175,3 +175,121 @@ async def test_unpushed_goal_work_reaches_the_next_session_and_no_review(tmp_pat
     # ...while the ones built on the merge commit are unpushed work
     assert await session() == {"base", "unshipped"}
     store.close()
+
+
+def _merged(ws, other, *, post_merge: bool) -> "tuple[str, str]":
+    """``goal/x`` delivered and squash-merged into main, with or without a delivery after
+    the merge. Returns ``(merged head, squash commit)``."""
+    _git(ws, "checkout", "-b", "goal/x")
+    _commit(ws, "delivered1")
+    head = _git(ws, "rev-parse", "HEAD")
+    if post_merge:
+        _commit(ws, "delivered2")
+    _git(ws, "push", "origin", "goal/x")
+    _git(other, "fetch", "origin")
+    _git(other, "checkout", "-B", "main", "origin/main")
+    _git(other, "merge", "--squash", head)
+    _git(other, "commit", "-m", "squash")
+    _git(other, "push", "origin", "main")
+    return head, _git(other, "rev-parse", "HEAD")
+
+
+def _fake_lookup(monkeypatch, merged: "tuple[str, str]") -> None:
+    async def merged_pr(*_args):
+        return merged
+
+    monkeypatch.setattr(workspace, "_merged_pr", merged_pr)
+
+
+def _shas(ws) -> "tuple[str, str]":
+    """``(local, origin)`` tips of ``goal/x``; origin is empty when it has no such branch."""
+    origin = _git(ws, "ls-remote", "origin", "refs/heads/goal/x").split()
+    return _git(ws, "rev-parse", "goal/x"), origin[0] if origin else ""
+
+
+def _files(ws, ref: str) -> set[str]:
+    return set(_git(ws, "ls-tree", "--name-only", ref).split())
+
+
+async def _place(ws, **kwargs) -> None:
+    await workspace.prepare_workspace(str(ws), branch="goal/x", **kwargs)
+
+
+@pytest.mark.parametrize("local", ["ahead", "equal", "behind"])
+@pytest.mark.parametrize("post_merge", [True, False])
+async def test_reseed_keeps_unpushed_commits_and_never_pushes_them(checkouts, monkeypatch, post_merge, local):
+    ws, other = checkouts
+    _fake_lookup(monkeypatch, _merged(ws, other, post_merge=post_merge))
+    if local == "ahead":
+        _commit(ws, "unpushed")
+    elif local == "behind":
+        _git(ws, "reset", "--hard", "HEAD~1")
+
+    await _place(ws)
+
+    after, origin = _shas(ws)
+    main = _git(ws, "rev-parse", "origin/main")
+    if post_merge:
+        assert _git(ws, "rev-parse", f"{origin}^") == main
+        assert _files(ws, origin) == {"base", "delivered1", "delivered2"}
+    else:
+        assert origin == ""
+    seed = origin or main
+    assert _git(ws, "rev-parse", "--abbrev-ref", "HEAD") == "goal/x"
+    if local == "ahead":
+        assert _git(ws, "rev-parse", f"{after}^") == seed
+        assert "unpushed" in _files(ws, after)
+    else:
+        assert after == seed
+    await _place(ws)
+    assert _shas(ws) == (after, origin)
+
+
+@pytest.mark.parametrize(
+    "post_merge,block",
+    [
+        (True, "conflict in delivered"),
+        (True, "conflict in unpushed"),
+        (False, "conflict in unpushed"),
+        (True, "refused push"),
+        (False, "refused push"),
+        (True, "merge commit"),
+        (False, "merge commit"),
+    ],
+)
+async def test_a_reseed_that_cannot_finish_moves_nothing(checkouts, monkeypatch, post_merge, block):
+    ws, other = checkouts
+    _fake_lookup(monkeypatch, _merged(ws, other, post_merge=post_merge))
+    _commit(ws, "unpushed")
+    if block.startswith("conflict"):
+        (other / ("delivered2" if block.endswith("delivered") else "unpushed")).write_text("main's version")
+        _git(other, "add", "-A")
+        _git(other, "commit", "-m", "conflicting")
+        _git(other, "push", "origin", "main")
+    elif block == "refused push":
+        hook = other.parent / "origin.git" / "hooks" / "pre-receive"
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+    else:
+        _git(ws, "fetch", "origin")
+        _git(ws, "merge", "--no-ff", "--no-edit", "origin/main")
+    before = _shas(ws)
+
+    for _ in range(2):
+        await _place(ws)
+        assert _shas(ws) == before
+        assert _git(ws, "rev-parse", "--abbrev-ref", "HEAD") == "goal/x"
+
+
+@pytest.mark.parametrize("post_merge", [True, False])
+async def test_a_review_never_reseeds(checkouts, monkeypatch, post_merge):
+    ws, other = checkouts
+    _fake_lookup(monkeypatch, _merged(ws, other, post_merge=post_merge))
+    _commit(ws, "unpushed")
+    before = _shas(ws)
+
+    await _place(ws, read_only=True)
+
+    assert _shas(ws) == before
+    assert _git(ws, "rev-parse", "--abbrev-ref", "HEAD") == "HEAD"
+    assert _git(ws, "rev-parse", "HEAD") == before[1]

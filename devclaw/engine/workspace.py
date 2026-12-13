@@ -198,6 +198,27 @@ async def _merged_pr(
     return (found[1], found[2]) if found else None
 
 
+async def _rebased(workspace_dir: str, onto: str, upstream: str, tip: str) -> "str | None":
+    """``upstream..tip`` rebased onto ``onto`` on a detached HEAD: the new tip,
+    or None when it cannot be done. No branch ref moves."""
+    rc, _ = await _run("git", "checkout", "-f", "--detach", tip, cwd=workspace_dir)
+    if rc != 0:
+        return None
+    rc, _ = await _run(
+        "git",
+        "-c", "user.email=devclaw@localhost",
+        "-c", "user.name=devclaw",
+        "-c", "rebase.updateRefs=false",
+        "rebase", "--onto", onto, upstream,
+        cwd=workspace_dir,
+    )
+    if rc != 0:
+        await _run("git", "rebase", "--abort", cwd=workspace_dir)
+        return None
+    rc, out = await _run("git", "rev-parse", "HEAD", cwd=workspace_dir)
+    return out.strip() if rc == 0 else None
+
+
 async def _reseed_merged_branch(
     workspace_dir: str, branch: str, default_branch: str, merged_head: str,
 ) -> bool:
@@ -217,66 +238,68 @@ async def _reseed_merged_branch(
     - **Fully landed** (remote tip == the merged PR's head): the branch is
       spent. Delete it on origin — the end state a merge with
       ``--delete-branch`` leaves — and start fresh from the default branch.
-      Remote delete goes FIRST: if it is refused, keep today's behavior
-      rather than leave a re-seeded local racing a stale remote.
     - **Tip moved past the merged head** (a delivery landed after the owner
       merged): rebase only the post-merge commits onto the default tip and
-      force-with-lease the remote to match. Any rebase conflict or push
-      refusal reverts to the remote tip — conservative, never half-done.
+      force-with-lease the remote to match.
+
+    Commits the local branch holds beyond origin's tip are replayed on top and
+    never pushed (#1156); a merge commit among them refuses the re-seed, as a
+    linear replay would drop its resolution. Nothing moves unless every rebase
+    succeeds, and a refused push puts the local branch back.
     """
     rc, tip = await _run("git", "rev-parse", f"origin/{branch}", cwd=workspace_dir)
     if rc != 0:
         return False
     tip = tip.strip()
+    spent = tip == merged_head
 
-    if tip == merged_head:
-        rc, _ = await _run("git", "push", "origin", "--delete", branch, cwd=workspace_dir)
+    if not spent:
+        # Post-merge commits exist beyond the merged head. Only rebase history
+        # we understand: the merged head must be an ancestor of the remote tip.
+        rc, _ = await _run(
+            "git", "merge-base", "--is-ancestor", merged_head, tip, cwd=workspace_dir
+        )
         if rc != 0:
             return False
-        rc, out = await _run(
-            "git", "checkout", "-f", "-B", branch, f"origin/{default_branch}",
-            cwd=workspace_dir,
-        )
-        if rc != 0:
-            raise WorkspaceError(
-                f"re-seed of merged goal branch {branch} failed: {out[-300:]}"
-            )
-        return True
 
-    # Post-merge commits exist beyond the merged head. Only rebase history we
-    # understand: the merged head must be an ancestor of the remote tip.
-    rc, _ = await _run(
-        "git", "merge-base", "--is-ancestor", merged_head, tip, cwd=workspace_dir
+    rc, out = await _run(
+        "git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", cwd=workspace_dir
     )
-    if rc != 0:
-        return False
-    rc, _ = await _run(
-        "git", "checkout", "-f", "-B", branch, f"origin/{branch}", cwd=workspace_dir
-    )
-    if rc != 0:
-        return False
-    rc, _ = await _run(
-        "git",
-        "-c", "user.email=devclaw@localhost",
-        "-c", "user.name=devclaw",
-        "rebase", "--onto", f"origin/{default_branch}", merged_head, branch,
-        cwd=workspace_dir,
-    )
-    if rc != 0:
-        await _run("git", "rebase", "--abort", cwd=workspace_dir)
-        await _run(
-            "git", "checkout", "-f", "-B", branch, f"origin/{branch}", cwd=workspace_dir
+    local = out.strip() if rc == 0 else tip
+    unpushed = False
+    if local != tip:
+        rc, _ = await _run("git", "merge-base", "--is-ancestor", tip, local, cwd=workspace_dir)
+        unpushed = rc == 0
+    if unpushed:
+        rc, merges = await _run(
+            "git", "rev-list", "--count", "--merges", f"{tip}..{local}", cwd=workspace_dir
         )
+        if rc != 0 or merges.strip() != "0":
+            return False
+
+    base = f"origin/{default_branch}"
+    new_tip = base if spent else await _rebased(workspace_dir, base, merged_head, tip)
+    if new_tip is None:
         return False
-    rc, _ = await _run(
-        "git", "push", "--force-with-lease", "origin", branch, cwd=workspace_dir
-    )
+    new_local = await _rebased(workspace_dir, new_tip, tip, local) if unpushed else new_tip
+    if new_local is None:
+        return False
+
+    # Local moves first: a process killed after the push keeps the replayed work.
+    rc, _ = await _run("git", "checkout", "-f", "-B", branch, new_local, cwd=workspace_dir)
     if rc != 0:
-        await _run(
-            "git", "checkout", "-f", "-B", branch, f"origin/{branch}", cwd=workspace_dir
-        )
         return False
-    return True
+    if spent:
+        push = ("git", "push", "origin", "--delete", branch)
+    else:
+        push = ("git", "push", "--force-with-lease", "origin", f"{new_tip}:refs/heads/{branch}")
+    rc, _ = await _run(*push, cwd=workspace_dir)
+    if rc == 0:
+        return True
+    rc, out = await _run("git", "checkout", "-f", "-B", branch, local, cwd=workspace_dir)
+    if rc != 0:
+        raise WorkspaceError(f"restoring goal branch {branch} failed: {out[-300:]}")
+    return False
 
 
 async def _holds_unpushed(
@@ -329,7 +352,8 @@ async def prepare_workspace(
     conflicts with the default branch by construction, so prep re-seeds it
     (fully-landed branch → deleted on origin + recreated fresh from the
     default tip; post-merge commits → rebased onto the default tip, remote
-    force-with-lease'd to match) so delivery N+1 starts landable. See
+    force-with-lease'd to match; unpushed commits replayed on top, not pushed)
+    so delivery N+1 starts landable. A ``read_only`` call never re-seeds. See
     :func:`_reseed_merged_branch`; every non-understood shape falls back to
     the ordinary placement above.
 
@@ -411,7 +435,7 @@ async def prepare_workspace(
         # arbitrary HUMAN-owned ``target_branch`` names through this same
         # prep — a merged-then-reused feature branch there must never be
         # deleted or history-rewritten out from under its owner.
-        if branch.startswith("goal/"):
+        if branch.startswith("goal/") and not read_only:
             merged = await _merged_pr(workspace_dir, branch, default_branch)
             if merged is not None and await _reseed_merged_branch(
                 workspace_dir, branch, default_branch, merged[0]
