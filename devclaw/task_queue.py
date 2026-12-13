@@ -25,7 +25,7 @@ from .engine.claude import run_claude
 from .queue.admission import AdmissionMixin
 from .queue.settle import SettleMixin
 from .state_store import EXIT_INTERRUPTED, StateStore, Task, TaskKind, _now_ms
-from .task_git import _wip_commit_sync
+from .task_git import _remove_git_locks_sync, _wip_commit_sync
 
 #: default cap on concurrently-running sessions; ``set_max_concurrent`` beats it.
 GLOBAL_MAX_CONCURRENT = _config.GLOBAL_MAX_CONCURRENT
@@ -135,11 +135,18 @@ class TaskQueue(SettleMixin, AdmissionMixin):
 
     def recover(self) -> int:
         """Once at startup: reset rows left ``running`` by a dead process to
-        ``pending``, each to rerun in a fresh session (no ``--resume``). An
-        implement row's dirty tree is committed first, so placing its branch
-        for the rerun cannot delete it (#1152)."""
-        for row in self._store.list_tasks(status="running", limit=1000):
-            if row.target_branch and row.kind != "review_repository":
+        ``pending``, each to rerun in a fresh session (no ``--resume``). The
+        dead process's git locks are removed from each such worktree (#1155;
+        nothing else in the host removes one), then an implement row's dirty
+        tree is committed, so placing its branch for the rerun cannot delete
+        it (#1152)."""
+        orphans = [(r, r.target_branch) for r in self._store.list_tasks(status="running", limit=1000)
+                   if r.target_branch]
+        for row, branch in orphans:
+            for path in _remove_git_locks_sync(row.workspace_dir, branch):
+                sys.stderr.write(f"task-queue: orphaned session {row.id} removed git lock {path}\n")
+        for row, _ in orphans:
+            if row.kind != "review_repository":
                 wip = _wip_commit_sync(row.workspace_dir,
                                        f"wip(devclaw): interrupted by a restart (session {row.id[:8]})")
                 sys.stderr.write(f"task-queue: orphaned session {row.id} snapshot: {wip}\n")

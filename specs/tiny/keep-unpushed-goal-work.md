@@ -40,12 +40,14 @@ repo).
   built on that PR's merge commit; when the lookup fails, it is kept.
 - The snapshot commits with `--no-verify`: a repository hook must not decide
   whether interrupted work survives.
-- The snapshot stages in a private copy of the index, so a killed git's
-  `index.lock` cannot stop it. The host removes no lock: placement fails and
-  deletes nothing until the lock is gone.
-- A lock on HEAD or the branch ref does stop the snapshot commit. Placement then
-  fails and deletes nothing; once the lock is removed, the next placement drops
-  the uncommitted work (known limit, #1155).
+- The snapshot stages in a private copy of the index, so a leftover
+  `index.lock` cannot stop it.
+- At startup, recovery removes the dead process's `index.lock`, `HEAD.lock` and
+  goal-branch ref lock before it snapshots
+  ([recovery-clears-dead-locks](./recovery-clears-dead-locks.md), #1155). While
+  the server stays up the host removes no lock: placement under one fails and
+  deletes nothing, and a `HEAD` or branch lock left that way still stops the
+  snapshot commit, so that uncommitted work is dropped once the lock is gone.
 
 ## Rejected
 
