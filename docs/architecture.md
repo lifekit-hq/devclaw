@@ -89,6 +89,13 @@ advances once it executes, and which never spawns a coding session:
 One session per project at a time: a project whose goal has a live task is
 skipped; a blocked goal does not hold the lane.
 
+A failed read of the PR, an issue or a thread ends the tick `unreadable`, on the
+first read or a later one: nothing more is spawned, posted, filed or merged, and
+the goal's `stall` records it (#1151). If the tick had already posted a `decided`
+or `scope` record, the next tick starts the session that record owes (it names
+the last session and the current head) and posts and files nothing again; a
+posted `verdict` still hands its unmet clauses to the fix session.
+
 ### The world fingerprint
 
 `{pr state, head sha, ci state, newest instruction id, newest devclaw record

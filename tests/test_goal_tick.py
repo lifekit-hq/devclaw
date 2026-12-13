@@ -9,6 +9,7 @@ ruling resumes it, a bounded number of times (#1064)."""
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -905,7 +906,7 @@ async def _stalled(harness, case):
         return ctx(FakeWorld(pr=gh.PrFacts("unknown", ci_detail="gh down")))
     if case == "SCOPE_EXCEEDED":
         over = ("devclaw/goal/donegate.py", "devclaw/goal/world.py")
-        record = _comment(40, 5, "x", "scope", head="abc123", task=t.id)
+        record = _comment(40, 5, "x", "scope", head="abc123", task="earlier")  # its correction already ran
         return ctx(FakeWorld(issues=[SCOPED], pr=green, files=over, comments=[record]))
     body = "## Done when\n- the migration drops the old table"
     issues = [gh.Issue(1, "t", body, "open", ("ready",))]
@@ -1035,3 +1036,97 @@ async def test_the_green_done_path_stays_working_while_the_automatic_done_gate_r
         assert await tick_goal(store.get_goal(goal.id), ctx(FakeWorld(pr=GREEN))) == outcome
         env = _goal_envelope(store.get_goal(goal.id), store.latest_task_for_goal(goal.id))
         assert (env["state"], env["owner"]) == ("working", "devclaw")
+
+
+# ---- #1151: a world that cannot be read is not an empty one --------------------------------------
+
+@pytest.mark.parametrize("broken", ["issue", "comments"])
+@pytest.mark.parametrize("case", ["merge gate", "blocked goal", "idle goal"])
+async def test_a_tick_that_cannot_read_an_issue_or_its_thread_does_nothing(harness, monkeypatch, case, broken):
+    """A failed ``gh`` read once merged a hard-to-reverse change (no issue, no words), posted a second stop (no
+    thread) and cost two sessions per blip. The tick is ``unreadable``: nothing spawned, posted, filed or merged."""
+    store, queue, rec, goal, ctx = harness
+    world = FakeWorld()
+    if case == "merge gate":
+        issues = [gh.Issue(1, "t", "## Done when\n- delete the legacy billing records", "open", ("ready",))]
+        await _reviewed(store, goal, ctx, ACHIEVED, issues)
+        world = FakeWorld(pr=GREEN, issues=issues, files=("app/billing.py",))
+    else:
+        await tick_goal(goal, ctx(world))
+        t = _sessions(store, goal.id)[0]
+        store.claim_pending(t.id)
+        store.mark_done(t.id, "{}", exit="BLOCKED" if case == "blocked goal" else "NOTHING", exit_detail="which db?")
+        if case == "blocked goal":
+            world = FakeWorld(comments=[_comment(10, 1, "q", "block", task=t.id, head="-", why="session_blocked")])
+    sessions, seen = len(_sessions(store, goal.id)), store.get_goal(goal.id).last_seen_json
+
+    async def down(*args, **kwargs):
+        return 1, "HTTP 502: Bad Gateway"
+
+    monkeypatch.setattr(gh, "gh", down)
+    decide = FakeFleet("recorded")
+    failing = ctx(world, decide)  # the PRODUCTION reader for the broken half
+    failing.world = replace(failing.world, **{broken: getattr(WorldReader(), broken)})
+    assert await tick_goal(store.get_goal(goal.id), failing) == "unreadable"
+    assert (rec.comments, rec.pings, rec.merges, decide.calls) == ([], [], [], [])
+    assert len(_sessions(store, goal.id)) == sessions and store.get_goal(goal.id).last_seen_json == seen
+    assert store.get_goal(goal.id).stall_kind == "unreadable"
+    assert await tick_goal(store.get_goal(goal.id), ctx(world)) == {"merge gate": "blocked", "blocked goal": "blocked", "idle goal": "idle"}[case]
+    assert len(_sessions(store, goal.id)) == sessions and rec.merges == []
+
+
+def _reads_once(ctx: TickContext) -> TickContext:
+    """The tick's first read (the issue's thread and the PR's) succeeds, every read after it fails."""
+    real, calls = ctx.world.comments, []
+
+    async def comments(repo_url, n):
+        if len(calls) >= 2:
+            raise gh.IssueError("gh down")
+        calls.append(n)
+        return await real(repo_url, n)
+
+    ctx.world = replace(ctx.world, comments=comments)
+    return ctx
+
+
+class _Thread(FakeWorld):
+    """A world whose comments are what the tick has posted."""
+
+    def __init__(self, rec, **kw):
+        super().__init__(**kw)
+        self.rec = rec
+
+    def reader(self) -> WorldReader:
+        async def comments(repo_url, n):
+            return [_comment(1000 + i, number, body) for i, (number, body) in enumerate(self.rec.comments, 1) if number == n]
+
+        return replace(super().reader(), comments=comments)
+
+
+@pytest.mark.parametrize("record", ["decided", "scope", "verdict"])
+async def test_a_failed_reread_spawns_nothing_and_the_next_tick_delivers_what_the_record_owes(harness, record):
+    """#1151: the tick posted a record, then could not read the thread back. No session that tick; the next one
+    starts the session that record promised, with no second comment, filing or ping."""
+    store, queue, rec, goal, ctx = harness
+    decide = FakeFleet("recorded")
+    if record == "decided":
+        await _delivered(store, goal, ctx)
+        world = _Thread(rec, pr=RED)
+    elif record == "scope":
+        await tick_goal(goal, ctx(FakeWorld(issues=[SCOPED])))
+        t = _sessions(store, goal.id)[0]
+        store.claim_pending(t.id)
+        store.mark_done(t.id, "{}", pr_url="u", exit=EXIT_DONE)
+        world = _Thread(rec, pr=GREEN, issues=[SCOPED], files=("devclaw/goal/donegate.py", "devclaw/goal/world.py"))
+    else:
+        await _reviewed(store, goal, ctx, REFUSED)
+        world = _Thread(rec, pr=GREEN)
+    sessions = len(_sessions(store, goal.id))
+    assert await tick_goal(store.get_goal(goal.id), _reads_once(ctx(world, decide))) == "unreadable"
+    assert len(rec.comments) == 1 and len(_sessions(store, goal.id)) == sessions
+    filed = len(decide.calls)
+    assert await tick_goal(store.get_goal(goal.id), ctx(world, decide)) in ("spawned", "resumed")
+    assert len(rec.comments) == 1 and len(decide.calls) == filed and rec.pings == []
+    newest = _sessions(store, goal.id)[0]
+    assert len(_sessions(store, goal.id)) == sessions + 1 and newest.kind == "implement_feature"
+    assert (record == "verdict") == bool(newest.refused)

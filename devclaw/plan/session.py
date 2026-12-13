@@ -12,7 +12,6 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
 from typing import Awaitable, Callable
 
@@ -46,7 +45,7 @@ class PlanContext:
     store: StateStore
     run_session: RunSession
     fetch_issue: Callable[[str, int], Awaitable[_gh.Issue]] = _gh.fetch_issue
-    list_comments: Callable[[str, int], Awaitable[list[_gh.Comment]]] = partial(_gh.list_comments, strict=True)
+    list_comments: Callable[[str, int], Awaitable[list[_gh.Comment]]] = _gh.list_comments
     post_comment: Callable[[str, int, str], Awaitable[str]] = _gh.post_comment
     edit_body: EditBody = edit_issue_body
 
