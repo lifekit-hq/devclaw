@@ -54,8 +54,6 @@ class GoalService:
         """The brief, built from the issue as it reads NOW (decision 0019); raises when it cannot be read."""
         goal = self._goal(row.parent_goal_id)
         world = await self._ctx.world.read(goal)
-        if world.pr.state == "unknown" or len(world.issues) < len(goal.issues):
-            raise LookupError("the goal's issues or PR could not be read")
         if row.kind == "review_repository":
             return review_brief(goal, world)
         return session_brief(goal, world, self._store.task_before(goal.id, row.id), row.refused)

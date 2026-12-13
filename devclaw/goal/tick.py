@@ -115,6 +115,14 @@ async def _block(ctx: TickContext, goal: Goal, world: World, *, task_id: str, he
 @records_stall  # #1066: a goal left waiting with nothing in flight records what it waits on
 async def tick_goal(goal: Goal, ctx: TickContext) -> str:
     """One goal, one tick. Returns a short outcome word for the log."""
+    try:
+        return await _tick(goal, ctx)
+    except _gh.IssueError as exc:  # the first read or a re-read: nothing more happens this tick
+        ctx.log(goal.id, f"world unreadable: {exc}")
+        return "unreadable"
+
+
+async def _tick(goal: Goal, ctx: TickContext) -> str:
     store = ctx.store
     if store.goal_has_live_task(goal.id):
         return "running"
@@ -125,9 +133,6 @@ async def tick_goal(goal: Goal, ctx: TickContext) -> str:
         return "capped"
 
     world = await ctx.world.read(goal)
-    if world.pr.state == "unknown":
-        ctx.log(goal.id, f"world unreadable: {world.pr.ci_detail}")
-        return "unreadable"
     if world.pr.state == "merged":
         return await _close(ctx, goal, "achieved", f"PR merged: {world.pr.url}")
     last: Optional[Task] = store.latest_task_for_goal(goal.id)
@@ -145,6 +150,12 @@ async def tick_goal(goal: Goal, ctx: TickContext) -> str:
     notes = [str(n) for n in json.loads(last.result_json or "{}").get("notes") or [] if not any(str(n) in b for b in said)] if last else []
     if notes and last and not any(c.field("task") == last.id for c in world.records("notice")) and (number := _thread_number(goal, world)):
         await ctx.post_comment(goal.repo_url, number, _gh.marker("notice", why="unchecked", task=last.id) + "\n**devclaw note:** " + "; ".join(notes))
+
+    # a resume is on the thread and no session ran since (the re-read behind it failed): run it, post nothing twice
+    owed = [c for c in world.comments if c.marker in ("scope", "decided") and last and c.field("task") == last.id and c.field("head") == (head or "-")]
+    if owed and not world.blocked:
+        gate = owed[-1].id > world.last_instruction_id and owed[-1].field("why") in ("done-gate_unreadable", "SCOPE_EXCEEDED")
+        return await _spawn(ctx, goal, world, *(("review_repository", "gate") if gate else ("implement_feature", "resumed")))
 
     # a session that ended BLOCKED: post its question once, then wait
     if last is not None and last.exit == EXIT_BLOCKED and not world.block_exists(task_id=last.id):
@@ -233,14 +244,18 @@ async def _settle_review(ctx: TickContext, goal: Goal, world: World, review: Tas
     has answered a refusal: the caller routes the moved world."""
     head = world.pr.head_sha
     existing = [v for v in world.verdicts_for_head(head) if v.field("task") == review.id]
-    if not existing:
-        try:
-            result = json.loads(review.result_json or "{}")
-        except ValueError:
-            result = {}
-        verdict = _donegate.parse_verdict(str(result.get("agent_output") or ""))
-        if review.status != "done":
-            verdict = _donegate.Verdict(False, unreadable=True, raw_error=review.error or "review session failed")
+    if existing and existing[-1].field("achieved") == "1":
+        return await _merge(ctx, goal, world)
+    if existing and (existing[-1].field("fix") != "1" or existing[-1].id < world.last_instruction_id):
+        return None  # refused, and the goal is not blocked: the owner has answered since
+    try:
+        result = json.loads(review.result_json or "{}")
+    except ValueError:
+        result = {}
+    verdict = _donegate.parse_verdict(str(result.get("agent_output") or ""))
+    if review.status != "done":
+        verdict = _donegate.Verdict(False, unreadable=True, raw_error=review.error or "review session failed")
+    if not existing:  # a fixable refusal already on the thread only still owes its fix session
         body = _donegate.render_verdict(verdict, head=head, task_id=review.id)
         if world.pr.number:
             await ctx.post_comment(goal.repo_url, world.pr.number, body)
@@ -252,15 +267,12 @@ async def _settle_review(ctx: TickContext, goal: Goal, world: World, review: Tas
                 return await _block(ctx, goal, world, task_id=review.id, head=head, kind="done-gate unreadable", text=verdict.raw_error, resume=("review_repository", "gate"))
             return await _block(ctx, goal, world, task_id=review.id, head=head, kind="done-gate question", text=verdict.question or verdict.summary, resume=None)
         # a NOT-achieved verdict is work: a fix session from its unsatisfied clauses, FIX_ROUNDS times, then one block
-        world, clauses = await ctx.world.read(goal), _donegate.unsatisfied(verdict)  # the read carries the new record
-        if world.fix_rounds() > FIX_ROUNDS:
-            return await _block(ctx, goal, world, task_id=review.id, head=world.pr.head_sha, kind="done-gate refused",
-                                text=f"{FIX_ROUNDS} fix rounds did not satisfy the contract. Still unsatisfied:\n\n{clauses}")
-        return await _spawn(ctx, goal, world, "implement_feature", "spawned", refused=clauses)
-    if existing[-1].field("achieved") == "1":
-        return await _merge(ctx, goal, world)
-    # refused, and the goal is not blocked: the owner has answered since
-    return None
+        world = await ctx.world.read(goal)  # the read carries the new record
+    clauses = _donegate.unsatisfied(verdict)
+    if world.fix_rounds() > FIX_ROUNDS:
+        return await _block(ctx, goal, world, task_id=review.id, head=world.pr.head_sha, kind="done-gate refused",
+                            text=f"{FIX_ROUNDS} fix rounds did not satisfy the contract. Still unsatisfied:\n\n{clauses}")
+    return await _spawn(ctx, goal, world, "implement_feature", "spawned", refused=clauses)
 
 
 async def _merge_released(ctx: TickContext, world: World) -> bool:

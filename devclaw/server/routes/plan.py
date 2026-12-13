@@ -38,7 +38,7 @@ async def plan_state(request: Request) -> Response:
     if err is not None:
         return err
     try:
-        comments = await _gh.list_comments(repo_url, goal.parent_issue_number, strict=True)
+        comments = await _gh.list_comments(repo_url, goal.parent_issue_number)
     except _gh.IssueError:
         return JSONResponse({"error": "unreadable"}, status_code=502)
     rounds = [c for c in comments if c.marker == "plan_round" and c.association.upper() in _ANSWERERS]
@@ -80,7 +80,7 @@ async def plan_approve(request: Request) -> Response:
     if err is not None:
         return err
     try:
-        comments = await _gh.list_comments(repo_url, goal.parent_issue_number, strict=True)
+        comments = await _gh.list_comments(repo_url, goal.parent_issue_number)
     except _gh.IssueError:
         return JSONResponse({"error": "unreadable"}, status_code=502)
     planned = _draft.read_graph(comments)

@@ -1,6 +1,6 @@
 """GitHub is the state (spec 046): every read and verb the goal layer needs from
-the forge, through the ``gh`` CLI under one wall-clock bound. A failed read is
-``unknown`` or ``(-1, reason)``, never an exception into the tick."""
+the forge, through the ``gh`` CLI under one wall-clock bound. A failed issue or
+comment read raises :class:`IssueError`, never an empty result."""
 
 from __future__ import annotations
 
@@ -253,8 +253,8 @@ READY_LABEL = "ready"
 
 
 class IssueError(Exception):
-    """A referenced issue could not be read — the contract is load-bearing,
-    so this blocks loudly; it never degrades to an empty contract."""
+    """An issue, its thread or the PR could not be read — all load-bearing,
+    so this fails loud; it never degrades to an empty one."""
 
 
 async def fetch_issue(repo_url: str, number: int) -> Issue:
@@ -324,16 +324,14 @@ def marker(kind: str, **fields: object) -> str:
     return "<!-- devclaw:" + kind + "".join(f" {k}={v}" for k, v in fields.items()) + " -->"
 
 
-async def list_comments(repo_url: str, number: int, *, strict: bool = False) -> list[Comment]:
-    """Every comment on one issue/PR, oldest first (bounded pages). A failed read is [], or IssueError when ``strict``."""
+async def list_comments(repo_url: str, number: int) -> list[Comment]:
+    """Every comment on one issue/PR, oldest first (bounded pages). A failed read raises IssueError, never []."""
     slug = owner_repo(repo_url)
     if not slug or not number:
         return []
     rc, out = await gh("api", f"repos/{slug}/issues/{number}/comments?per_page=100", "--paginate",
                        "--jq", ".[] | {id, body, user: .user.login, html_url, created_at, association: .author_association}")
-    if rc != 0 and strict: raise IssueError(f"gh could not list comments on {slug}#{number}")
-    if rc != 0:
-        return []
+    if rc != 0: raise IssueError(f"gh could not list comments on {slug}#{number}")
     comments: list[Comment] = []
     for line in out.splitlines():
         try:

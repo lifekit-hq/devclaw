@@ -42,8 +42,10 @@ def records_stall(tick):
     async def wrapped(goal, ctx):
         outcome = await tick(goal, ctx)
         if outcome in STALLS:
-            ctx.store.set_goal_stall(goal.id, outcome, STALLS[outcome])
-        elif outcome not in ("running", "held", "capped", "blocked"):
+            if outcome != "unreadable" or goal.stall_kind not in OWNER_STALLS:
+                ctx.store.set_goal_stall(goal.id, outcome, STALLS[outcome])
+        elif outcome not in ("running", "held", "capped", "blocked") or (
+                outcome == "blocked" and getattr(ctx.store.get_goal(goal.id), "stall_kind", None) == "unreadable"):
             ctx.store.clear_goal_stall(goal.id)
         return outcome
     return wrapped

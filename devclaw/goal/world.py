@@ -97,18 +97,13 @@ class WorldReader:
     login: Callable[[], Awaitable[str]] = _gh.host_login
 
     async def read(self, goal: Goal) -> World:
+        """The whole world or ``IssueError``: what cannot be read is never read as empty."""
         pr = await self.pr(goal.repo_url, goal.branch)
-        issues: list[_gh.Issue] = []
-        for n in goal.issues:
-            try:
-                issues.append(await self.issue(goal.repo_url, n))
-            except _gh.IssueError:
-                pass  # the prompt says the contract could not be read
+        if pr.state == "unknown":
+            raise _gh.IssueError(pr.ci_detail)
+        issues = [await self.issue(goal.repo_url, n) for n in goal.issues]
         numbers = list(goal.issues) + ([pr.number] if pr.number else [])
-        comments: list[_gh.Comment] = []
-        for n in numbers:
-            comments.extend(await self.comments(goal.repo_url, n))
-        comments.sort(key=lambda c: c.id)
+        comments = sorted([c for n in numbers for c in await self.comments(goal.repo_url, n)], key=lambda c: c.id)
         try:
             creds = await asyncio.to_thread(self.credentials)
         except Exception:  # noqa: BLE001 — a probe hiccup is "unknown", never a wedge
