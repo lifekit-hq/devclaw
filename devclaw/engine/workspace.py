@@ -3,11 +3,9 @@
 Folded in from goalclaw. Now that the goal layer lives INSIDE devclaw, devclaw
 owns the goal↔repo↔workspace lifecycle end to end (this is the seam-relocation
 the 2026-06-06 brainstorm wanted — it falls out for free once the two services
-are one process). Before each code action we make the workspace a **pristine
-checkout of the repo's default branch at latest origin** — clone if missing,
-else fetch + hard-reset + clean. That keeps a multi-item goal's actions from
-piling onto each other's branches, and naturally picks up whatever PRs got
-merged since the last action.
+are one process). Before each code action we place the checkout — clone if
+missing, else fetch and clean — on the default branch at latest origin or on the
+goal's own branch: :func:`prepare_workspace` states what each path keeps.
 """
 
 from __future__ import annotations
@@ -170,11 +168,11 @@ async def _default_branch(workspace_dir: str) -> str:
     return "main"
 
 
-async def _merged_pr_head(
+async def _merged_pr(
     workspace_dir: str, branch: str, base_branch: str
-) -> str | None:
-    """The head SHA of the most recently MERGED GitHub PR from ``branch``
-    INTO ``base_branch``, or None when there is none / it cannot be
+) -> "tuple[str, str] | None":
+    """``(head SHA, merge commit SHA)`` of the most recently MERGED GitHub PR
+    from ``branch`` INTO ``base_branch``, or None when there is none / it cannot be
     determined. This is the #394 re-seed signal: git alone cannot tell that a
     squash-merge landed a branch's content (the squashed commit is
     patch-equivalent to nothing on the branch), so we ask GitHub. The
@@ -190,13 +188,14 @@ async def _merged_pr_head(
     rc, out = await _run(
         "gh", "pr", "list", "--head", branch, "--base", base_branch,
         "--state", "merged",
-        "--limit", "1", "--json", "headRefOid", "--jq", ".[0].headRefOid",
+        "--limit", "1", "--json", "headRefOid,mergeCommit",
+        "--jq", r'.[0] | "\(.headRefOid) \(.mergeCommit.oid)"',
         cwd=workspace_dir,
     )
     if rc != 0:
         return None
-    sha = out.strip()
-    return sha if re.fullmatch(r"[0-9a-f]{40}", sha) else None
+    found = re.fullmatch(r"([0-9a-f]{40}) ([0-9a-f]{40})", out.strip())
+    return (found[1], found[2]) if found else None
 
 
 async def _reseed_merged_branch(
@@ -208,8 +207,8 @@ async def _reseed_merged_branch(
     pre-squash commits main now contains in squashed form (the closeloop-bench
     PR #8 morning: three gate-green deliveries piled onto a spent branch, none
     could land). Returns True when the workspace is ready on a re-seeded
-    ``branch``; False means "no safe re-seed — fall back to today's
-    reset-to-remote-tip", in which case delivery still works and the settle-
+    ``branch``; False means "no safe re-seed — fall back to the ordinary
+    goal-branch placement", in which case delivery still works and the settle-
     time mergeability probe makes any conflict loud.
 
     Two shapes, both reconciling the REMOTE too (delivery pushes plain, so a
@@ -280,17 +279,40 @@ async def _reseed_merged_branch(
     return True
 
 
+async def _holds_unpushed(
+    workspace_dir: str, branch: str, start_ref: str, on_origin: bool, default_branch: str,
+) -> bool:
+    """Whether the local ``branch`` holds work the next session must start from
+    (#1152). With the branch on origin, local is strictly ahead of it; without,
+    local has commits of its own beyond ``start_ref`` that no merged PR has
+    spent: none is found (a failed lookup keeps the work), or local is built on
+    its merge commit. Behind or diverged is False: origin's tip wins."""
+    local = f"refs/heads/{branch}"
+    rc, count = await _run("git", "rev-list", "--count", f"{start_ref}..{local}", cwd=workspace_dir)
+    if rc != 0 or count == "0":
+        return False
+    if on_origin:
+        rc, _ = await _run("git", "merge-base", "--is-ancestor", start_ref, local, cwd=workspace_dir)
+        return rc == 0
+    merged = await _merged_pr(workspace_dir, branch, default_branch)
+    if merged is None:
+        return True
+    # commits from before the merge are spent (#394); those built on it are not
+    rc, _ = await _run("git", "merge-base", "--is-ancestor", merged[1], local, cwd=workspace_dir)
+    return rc == 0
+
+
 async def prepare_workspace(
     workspace_dir: str,
     repo_url: str | None = None,
     branch: str | None = None,
     base_branch: str | None = None,
+    read_only: bool = False,
 ) -> str:
-    """Ensure ``workspace_dir`` is a pristine checkout of either the repo's
-    default branch (when ``branch`` is None) OR the named ``branch`` at its
-    latest tip. Clones from ``repo_url`` if the dir isn't a repo. Returns the
-    name of the branch the working tree ended up on. Raises
-    :class:`WorkspaceError` on failure.
+    """Ensure ``workspace_dir`` is a clean checkout of either the repo's
+    default branch (when ``branch`` is None) OR the named ``branch``. Clones
+    from ``repo_url`` if the dir isn't a repo. Returns the name of the branch
+    the call placed. Raises :class:`WorkspaceError` on failure.
 
     The ``branch`` arg is the Pillar 1 / Pillar 2 hook: each per-item task in
     a checklist-mode goal passes ``branch="goal/<goal_id>"`` so subsequent
@@ -299,14 +321,17 @@ async def prepare_workspace(
     2026-06-26 finance-sentry-mcp-v3 PR-fan-out failure). When the goal
     branch doesn't exist yet (first item) it is created from the default
     branch at latest origin; otherwise it is fetched + reset to its own
-    remote tip (preserving the agent's accumulated work) — EXCEPT when that
+    remote tip. A local branch holding unpushed work is kept instead (#1152,
+    :func:`_holds_unpushed`): an interrupted session or a failed hand-off is
+    recovered by reading the repo. ``read_only`` (a review) reads origin's tip
+    on a detached HEAD and leaves the local branch where it is. EXCEPT when the
     branch's PR has since been MERGED (#394): a squash-merged branch
     conflicts with the default branch by construction, so prep re-seeds it
     (fully-landed branch → deleted on origin + recreated fresh from the
     default tip; post-merge commits → rebased onto the default tip, remote
     force-with-lease'd to match) so delivery N+1 starts landable. See
     :func:`_reseed_merged_branch`; every non-understood shape falls back to
-    the plain reset-to-remote-tip.
+    the ordinary placement above.
 
     ``base_branch`` (v1-helper-resurface P1, proposal O3) only matters when a
     named ``branch`` does NOT exist on origin yet: the fresh branch is created
@@ -349,13 +374,17 @@ async def prepare_workspace(
         return default_branch
 
     # Goal-branch path. Start clean (drop any untracked debris from a prior
-    # task), then either fast-forward the existing branch to its remote tip
-    # OR create it fresh from the default branch.
-    rc, _ = await _run(*_CLEAN_CMD, cwd=workspace_dir)
+    # task), then keep the local branch's unpushed work, reset it to its remote
+    # tip, OR create it fresh from the default branch. The reset goes first
+    # because `clean` needs no lock: where a killed git left a lock on the index,
+    # HEAD or the branch, the reset fails and nothing is deleted. It is not
+    # --hard, which reverts the tracked edits before it reaches a ref lock; the
+    # checkout below discards them.
+    rc, out = await _run("git", "reset", "-q", cwd=workspace_dir)
     if rc != 0:
-        # clean failure is rare and not load-bearing here — log via the error
-        # below if a subsequent op trips on residue.
-        pass
+        raise WorkspaceError(f"git reset failed: {out[-300:]}")
+    # a clean failure is not load-bearing: a later op trips on real residue
+    await _run(*_CLEAN_CMD, cwd=workspace_dir)
 
     rc_remote, _ = await _run(
         "git", "rev-parse", "--verify", "--quiet", f"origin/{branch}",
@@ -373,7 +402,7 @@ async def prepare_workspace(
         # is spent (or carries a spent base) — re-seed so the next delivery
         # starts landable instead of piling onto a structurally-conflicting
         # branch. Best-effort: no merged PR / no GitHub / any doubt → the
-        # plain reset below, exactly the pre-#394 behavior.
+        # ordinary placement below.
         #
         # HARD-SCOPED to devclaw's own ``goal/<id>`` namespace: the re-seed
         # deletes and force-pushes REMOTE branches, and the only branches
@@ -383,31 +412,25 @@ async def prepare_workspace(
         # prep — a merged-then-reused feature branch there must never be
         # deleted or history-rewritten out from under its owner.
         if branch.startswith("goal/"):
-            merged_head = await _merged_pr_head(workspace_dir, branch, default_branch)
-            if merged_head is not None and await _reseed_merged_branch(
-                workspace_dir, branch, default_branch, merged_head
+            merged = await _merged_pr(workspace_dir, branch, default_branch)
+            if merged is not None and await _reseed_merged_branch(
+                workspace_dir, branch, default_branch, merged[0]
             ):
                 return branch
-        # Branch exists on origin — check it out and reset to its tip so we
-        # have ALL prior items' commits. (A force-reset is safe because we
-        # never write to this branch except via push from devclaw itself.)
-        rc, out = await _run(
-            "git", "checkout", "-f", "-B", branch, f"origin/{branch}",
-            cwd=workspace_dir,
-        )
-        if rc != 0:
-            raise WorkspaceError(f"checkout goal branch {branch} failed: {out[-300:]}")
+    # A branch not on origin yet starts from origin/<default>, the same point a
+    # single-PR rerun would; a direct task's caller-chosen base
+    # (v1-helper-resurface O3) wins when provided.
+    on_origin = rc_remote == 0
+    start_ref = f"origin/{branch}" if on_origin else f"origin/{base_branch or default_branch}"
+    target: tuple[str, ...]
+    if read_only:
+        # detached: moving the local branch would drop the unpushed work on it
+        target = ("--detach", start_ref)
+    elif await _holds_unpushed(workspace_dir, branch, start_ref, on_origin, default_branch):
+        target = (branch,)
     else:
-        # First item of the goal — branch from origin/<default> so the goal
-        # starts at the same point a single-PR rerun would. A direct task's
-        # caller-chosen base (v1-helper-resurface O3) wins when provided.
-        start_ref = f"origin/{base_branch or default_branch}"
-        rc, out = await _run(
-            "git", "checkout", "-f", "-B", branch, start_ref,
-            cwd=workspace_dir,
-        )
-        if rc != 0:
-            raise WorkspaceError(
-                f"create branch {branch} from {start_ref} failed: {out[-300:]}"
-            )
+        target = ("-B", branch, start_ref)
+    rc, out = await _run("git", "checkout", "-f", *target, cwd=workspace_dir)
+    if rc != 0:
+        raise WorkspaceError(f"checkout goal branch {branch} failed: {out[-300:]}")
     return branch

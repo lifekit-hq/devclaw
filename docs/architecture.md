@@ -134,12 +134,24 @@ fresh review cannot see the ruling).
 
 `devclaw/queue/settle.py`. Place the goal branch in the goal's own treehouse
 worktree (leased per goal, returned when the goal closes), capture the pre-run
-sha, run the engine once, then classify how it ended:
+sha, run the engine once, then classify how it ended.
+
+Placing the branch keeps the next session's starting point (#1152): a local goal
+branch strictly ahead of `origin/<branch>`, or with commits of its own while
+origin has no such branch, is kept; behind or diverged, origin's tip wins. A
+review reads origin's tip on a detached HEAD and leaves the local branch alone.
+A branch whose PR merged is re-seeded (#394): while origin still has it, the
+re-seed works from origin's branch and drops what is only local; once origin has
+dropped it, local commits from before the merge are spent and those built on the
+merge commit are kept. Dirty work reaches the branch as a `wip(devclaw)` commit
+when a session is interrupted or blocked, and at startup for each implement row a
+restart orphaned; that row reruns in a fresh session. Placement under a leftover
+git lock fails and deletes nothing.
 
 | Result | Exit | Row |
 |---|---|---|
 | quota / auth / outage | (requeued) | account paused, work snapshotted (a read-only review is not), `pause_count` +1; the tree is kept and the row `--resume`s its own session |
-| stream silence (`DEVCLAW_FIRST_FRAME_S` / `DEVCLAW_SILENCE_S`), harness error, red local verify, a hand-off that did not ship | `INTERRUPTED` | failed — next tick a fresh session runs on the reset goal branch (never `--resume`) |
+| stream silence (`DEVCLAW_FIRST_FRAME_S` / `DEVCLAW_SILENCE_S`), harness error, red local verify, a hand-off that did not ship | `INTERRUPTED` | failed, work snapshotted — next tick a fresh session runs on the kept goal branch (never `--resume`) |
 | the session said `BLOCKED` | `BLOCKED` | done — the question goes on the thread |
 | ok, branch shipped through no-mistakes (or nothing to ship) | `DELIVERED` / `DONE` / `NOTHING` (the session's own line) | done, with the PR url |
 | a review session | `REVIEW` | done — the verdict JSON in the result; failed when it moved HEAD or changed a tracked file (read-only is checked, never trusted) |
@@ -235,7 +247,7 @@ The engine (`engine/claude.py`) runs `.devclaw/verify` after the agent's turn
 and hands a red run back to the same session (`--resume`), up to `DEVCLAW_VERIFY_ROUNDS`;
 a code-writing session that leaves no script after being asked ends with a
 failed verify. The host then fails a red run closed (`queue/settle.py`:
-`INTERRUPTED`; the next session starts fresh on the reset goal branch).
+`INTERRUPTED`; the next session starts fresh on the goal branch, that work kept).
 
 Two host facts reach the session instead of being found at the end of it (#987).
 Before a code session's first turn, a repository that drives a browser

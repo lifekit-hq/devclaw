@@ -5,7 +5,10 @@ an exception — the caller decides what a missing answer means."""
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
+import tempfile
+from pathlib import Path
 
 from .git_identity import git_identity_env
 
@@ -58,12 +61,25 @@ def _wip_commit_sync(host_dir: str, message: str) -> str:
             return "not a git repo"
         if not status.stdout.strip():
             return "clean tree"
-        add = run("add", "-A")
-        if add.returncode != 0:
-            return f"git add failed: {(add.stderr or '').strip()[:120]}"
-        commit = run("commit", "-m", message, env_extra=git_identity_env())
-        if commit.returncode != 0:
-            return f"git commit failed: {(commit.stderr or '').strip()[:120]}"
+        # staged in a private copy of the index: the index.lock a killed git leaves behind
+        # must not stop the snapshot. copy2 keeps the mtime git's change detection reads.
+        index = Path(host_dir, run("rev-parse", "--git-path", "index").stdout.strip())
+        with tempfile.TemporaryDirectory() as tmp:
+            private = {"GIT_INDEX_FILE": str(Path(tmp, "index"))}
+            if index.is_file():
+                shutil.copy2(index, private["GIT_INDEX_FILE"])
+            add = run("add", "-A", env_extra=private)
+            if add.returncode != 0:
+                return f"git add failed: {(add.stderr or '').strip()[:120]}"
+            # --no-verify: a snapshot ships nothing, and a hook that rejects half-done work
+            # would leave it for the next placement's `git clean` to delete
+            commit = run("commit", "--no-verify", "-m", message,
+                         env_extra={**git_identity_env(), **private})
+            if commit.returncode != 0:
+                return f"git commit failed: {(commit.stderr or '').strip()[:120]}"
+        # bring the real index up to the snapshot; under a stale lock this fails, and the
+        # next placement's `reset` does it once the lock is gone
+        run("reset", "-q")
         return "committed"
     except (OSError, subprocess.SubprocessError) as err:
         return f"{err.__class__.__name__}: {err}"

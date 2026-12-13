@@ -10,8 +10,9 @@ final message and the usage block.
 **Liveness is the stream, never a clock** (ruled 2026-09-17, Q3). A session
 that emits no first frame within ``DEVCLAW_FIRST_FRAME_S`` or then goes silent
 for ``DEVCLAW_SILENCE_S`` is killed and returned as an error — the queue
-settles it ``INTERRUPTED`` and the next row starts a fresh session on the reset
-goal branch; ``--resume`` continues a session only after a quota pause.
+settles it ``INTERRUPTED`` and the next row starts a fresh session on the goal
+branch, unpushed work kept; ``--resume`` continues a session only after a quota
+pause.
 There is no duration cap.
 
 **The worktree runs what CI runs before the session ends.** For a code kind

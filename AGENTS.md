@@ -115,8 +115,8 @@ goals only through `GoalService.create_goal`.
   whose brief is that verdict's unmet clauses (at most 2 since the owner last
   spoke), then the goal stops with the fact posted; a blocked goal releases its project lane; only a newer
   comment mentioning the bot (or `decide`) wakes it. `INTERRUPTED` (stream
-  silence, red local verify, a hand-off that did not ship) is followed by a fresh session on the reset goal
-  branch; `--resume` is only for a quota-paused row (tree kept) and the
+  silence, red local verify, a hand-off that did not ship) is followed by a fresh session on the goal
+  branch, unpushed work kept; `--resume` is only for a quota-paused row (tree kept) and the
   in-session verify loop.
 - **Usage limits pause-and-resume.** A quota, auth or provider-outage failure
   pauses the account, snapshots the work and requeues (`devclaw/loom/limits.py`).
