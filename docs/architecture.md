@@ -148,9 +148,10 @@ when a session is interrupted or blocked, and at startup for each implement row 
 restart orphaned; that row reruns in a fresh session. A snapshot keeps every
 file git can add and logs the ones it cannot. Before those startup snapshots,
 recovery removes the `index.lock`, `HEAD.lock` and goal-branch ref lock of every
-orphaned row's worktree and logs each path (#1155): the restart left no live git
-process. That is the only place the host removes a lock; while the server stays
-up, placement under a leftover lock fails and deletes nothing.
+orphaned row with a goal branch, review rows included, and logs each path (#1155):
+the restart left no live git process. That is the only place the host removes a
+git lock; while the server stays up, placement under a leftover lock fails and
+deletes nothing.
 
 | Result | Exit | Row |
 |---|---|---|
