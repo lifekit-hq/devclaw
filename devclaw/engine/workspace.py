@@ -347,13 +347,13 @@ async def prepare_workspace(
     remote tip. A local branch holding unpushed work is kept instead (#1152,
     :func:`_holds_unpushed`): an interrupted session or a failed hand-off is
     recovered by reading the repo. ``read_only`` (a review) reads origin's tip
-    on a detached HEAD and leaves the local branch where it is. EXCEPT when the
-    branch's PR has since been MERGED (#394): a squash-merged branch
-    conflicts with the default branch by construction, so prep re-seeds it
-    (fully-landed branch → deleted on origin + recreated fresh from the
-    default tip; post-merge commits → rebased onto the default tip, remote
-    force-with-lease'd to match; unpushed commits replayed on top, not pushed)
-    so delivery N+1 starts landable. A ``read_only`` call never re-seeds. See
+    on a detached HEAD and leaves the local branch where it is; it never
+    re-seeds. Any other call whose branch's PR has since been MERGED (#394)
+    re-seeds first: a squash-merged branch conflicts with the default branch by
+    construction, so prep re-seeds it (fully-landed branch → deleted on origin +
+    recreated fresh from the default tip; post-merge commits → rebased onto the
+    default tip, remote force-with-lease'd to match; unpushed commits replayed
+    on top, not pushed) so delivery N+1 starts landable. See
     :func:`_reseed_merged_branch`; every non-understood shape falls back to
     the ordinary placement above.
 
