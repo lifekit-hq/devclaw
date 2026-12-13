@@ -1,6 +1,6 @@
 """GitHub is the state (spec 046): every read and verb the goal layer needs from
-the forge, through the ``gh`` CLI under one wall-clock bound. A failed read is
-``unknown`` or ``(-1, reason)``, never an exception into the tick."""
+the forge, through the ``gh`` CLI under one wall-clock bound. A failed issue or
+comment read raises :class:`IssueError`, never an empty result."""
 
 from __future__ import annotations
 
