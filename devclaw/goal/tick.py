@@ -154,7 +154,7 @@ async def _tick(goal: Goal, ctx: TickContext) -> str:
     # a resume is on the thread and no session ran since (the re-read behind it failed): run it, post nothing twice
     owed = [c for c in world.comments if c.marker in ("scope", "decided") and last and c.field("task") == last.id and c.field("head") == (head or "-")]
     if owed and not world.blocked:
-        gate = owed[-1].field("why") in ("done-gate_unreadable", "SCOPE_EXCEEDED")
+        gate = owed[-1].id > world.last_instruction_id and owed[-1].field("why") in ("done-gate_unreadable", "SCOPE_EXCEEDED")
         return await _spawn(ctx, goal, world, *(("review_repository", "gate") if gate else ("implement_feature", "resumed")))
 
     # a session that ended BLOCKED: post its question once, then wait

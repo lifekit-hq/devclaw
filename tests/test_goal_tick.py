@@ -1098,15 +1098,17 @@ class _Thread(FakeWorld):
 
     def reader(self) -> WorldReader:
         async def comments(repo_url, n):
-            return [_comment(1000 + i, number, body) for i, (number, body) in enumerate(self.rec.comments, 1) if number == n]
+            posted = [_comment(1000 + i, number, body) for i, (number, body) in enumerate(self.rec.comments, 1)]
+            return [c for c in [*posted, *self.comments] if c.number == n]
 
         return replace(super().reader(), comments=comments)
 
 
-@pytest.mark.parametrize("record", ["decided", "scope", "verdict"])
+@pytest.mark.parametrize("record", ["decided", "scope", "verdict", "answered review"])
 async def test_a_failed_reread_spawns_nothing_and_the_next_tick_delivers_what_the_record_owes(harness, record):
     """#1151: the tick posted a record, then could not read the thread back. No session that tick; the next one
-    starts the session that record promised, with no second comment, filing or ping."""
+    starts the session that record promised, with no second comment, filing or ping. An owner who spoke in between
+    gets a session that reads them, never a review that could merge over their word."""
     store, queue, rec, goal, ctx = harness
     decide = FakeFleet("recorded")
     if record == "decided":
@@ -1119,14 +1121,36 @@ async def test_a_failed_reread_spawns_nothing_and_the_next_tick_delivers_what_th
         store.mark_done(t.id, "{}", pr_url="u", exit=EXIT_DONE)
         world = _Thread(rec, pr=GREEN, issues=[SCOPED], files=("devclaw/goal/donegate.py", "devclaw/goal/world.py"))
     else:
-        await _reviewed(store, goal, ctx, REFUSED)
+        await _reviewed(store, goal, ctx, REFUSED if record == "verdict" else "Looks good to me.")
         world = _Thread(rec, pr=GREEN)
     sessions = len(_sessions(store, goal.id))
     assert await tick_goal(store.get_goal(goal.id), _reads_once(ctx(world, decide))) == "unreadable"
-    assert len(rec.comments) == 1 and len(_sessions(store, goal.id)) == sessions
-    filed = len(decide.calls)
+    assert len(_sessions(store, goal.id)) == sessions
+    posted, filed = len(rec.comments), len(decide.calls)
+    if record == "answered review":
+        world.comments.append(_comment(2000, 5, "@devclaw do not merge, fix the route first"))
     assert await tick_goal(store.get_goal(goal.id), ctx(world, decide)) in ("spawned", "resumed")
-    assert len(rec.comments) == 1 and len(decide.calls) == filed and rec.pings == []
+    assert len(rec.comments) == posted and len(decide.calls) == filed and rec.pings == []
     newest = _sessions(store, goal.id)[0]
     assert len(_sessions(store, goal.id)) == sessions + 1 and newest.kind == "implement_feature"
     assert (record == "verdict") == bool(newest.refused)
+
+
+@pytest.mark.parametrize("stop, waits", [("hard to reverse", "hard to reverse"), ("session blocked", None)])
+async def test_one_failed_read_neither_erases_an_owner_stall_nor_outlives_the_recovery(harness, stop, waits):
+    """#1151: an unreadable tick observes nothing, so a goal waiting on the owner still says so afterwards, and
+    "unreadable" does not stick to a blocked goal once it is read again."""
+    store, queue, rec, goal, ctx = harness
+    if stop == "hard to reverse":
+        assert await tick_goal(goal, await _stalled(harness, stop)) == "blocked"
+        world = FakeWorld(pr=GREEN, comments=[_comment(50, 5, "b", "block", task="-", head="abc123", why="hard_to_reverse")])
+    else:
+        await tick_goal(goal, ctx(FakeWorld()))
+        t = _sessions(store, goal.id)[0]
+        store.claim_pending(t.id)
+        store.mark_done(t.id, "{}", exit="BLOCKED", exit_detail="which db?")
+        world = FakeWorld(comments=[_comment(10, 1, "q", "block", task=t.id, head="-", why="session_blocked")])
+    failed = ctx(FakeWorld(pr=gh.PrFacts("unknown", ci_detail="gh down")))
+    assert await tick_goal(store.get_goal(goal.id), failed) == "unreadable"
+    assert await tick_goal(store.get_goal(goal.id), ctx(world)) == "blocked"
+    assert store.get_goal(goal.id).stall_kind == waits

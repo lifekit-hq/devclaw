@@ -29,11 +29,14 @@ zero, and one blip cost two sessions (the fingerprint moved, then moved back).
 ## Requirements
 
 1. A tick where any read fails spawns, posts, files and merges nothing, leaves
-   `last_seen` unchanged and records the `unreadable` stall.
+   `last_seen` unchanged and records the `unreadable` stall; a stall that waits
+   for the owner is kept instead.
 2. `brief_for` refuses on a failed comment read as on a failed issue read.
 3. A re-read that fails after the tick posted a record spawns nothing on that
    tick. The next tick starts the session the record owes, posting and filing
-   nothing again; a NOT-achieved verdict still hands over its unmet clauses.
+   nothing again; a NOT-achieved verdict still hands over its unmet clauses. An
+   owner instruction newer than the record makes that session a coding session,
+   never a review.
 4. `devclaw/goal` plus `devclaw/prompts` stays within 1,500 lines.
 
 ## Plan

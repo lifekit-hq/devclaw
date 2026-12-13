@@ -91,10 +91,12 @@ skipped; a blocked goal does not hold the lane.
 
 A failed read of the PR, an issue or a thread ends the tick `unreadable`, on the
 first read or a later one: nothing more is spawned, posted, filed or merged, and
-the goal's `stall` records it (#1151). If the tick had already posted a `decided`
-or `scope` record, the next tick starts the session that record owes (it names
-the last session and the current head) and posts and files nothing again; a
-posted `verdict` still hands its unmet clauses to the fix session.
+the goal's `stall` records it, unless it already holds a stop waiting for the
+owner, which is kept (#1151). If the tick had already posted a `decided` or
+`scope` record, the next tick starts the session that record owes (it names the
+last session and the current head) and posts and files nothing again; if the
+owner has spoken since the record, that session is a coding session, never a
+review. A posted `verdict` still hands its unmet clauses to the fix session.
 
 ### The world fingerprint
 
