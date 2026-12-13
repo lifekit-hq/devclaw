@@ -4,8 +4,9 @@ The spine: place the goal branch → run the engine once (the session ships its
 own branch through no-mistakes, #953) → classify how the session ended →
 settle the row WITH its exit. There is no retry loop: a session that could
 not finish — a red verify or a hand-off that did not ship — is ``INTERRUPTED``
-(its successor starts a fresh session on the reset goal branch; ``--resume``
-is only for a quota-paused row), and everything the session itself said
+(its successor starts a fresh session on the goal branch, which keeps the
+unpushed work, snapshot included; ``--resume`` is only for a quota-paused row),
+and everything the session itself said
 (DELIVERED / DONE / BLOCKED / NOTHING) is recorded as its exit for the goal
 layer to read. A usage limit pauses the account and requeues the row with its
 work snapshotted.
@@ -161,7 +162,8 @@ class SettleMixin:
         # 1. place the goal branch (a pause-resume keeps the tree as it is)
         if row.target_branch and not resumed:
             try:
-                await prepare_workspace(workspace_dir, branch=row.target_branch)
+                await prepare_workspace(workspace_dir, branch=row.target_branch,
+                                        read_only=kind == "review_repository")
             except WorkspaceError as exc:
                 self._store.mark_failed(task_id, f"workspace prep failed: {exc}",
                                         exit=EXIT_INTERRUPTED, exit_detail=f"workspace prep failed: {exc}")
@@ -202,6 +204,7 @@ class SettleMixin:
             if await self._maybe_pause(task_id, kind, workspace_dir, str(err)):
                 return
             msg = f"engine error: {err}"
+            await _snapshot(kind, workspace_dir, f"wip(devclaw): interrupted (session {task_id[:8]})")
             self._store.mark_failed(task_id, msg[:2000], exit=EXIT_INTERRUPTED, exit_detail=msg[:400])
             self._check_and_trip_breaker(workspace_dir, task_id)
             return
@@ -270,12 +273,12 @@ class SettleMixin:
         backoff = pause_seconds(cls.retry_after_s, stated=cls.stated, kind=cls.kind)
         self._store.set_global_pause(_now_ms() + backoff * 1000, f"{cls.kind.value}: {text[:160]}")
         task = self._store.get_task(task_id)
+        snapshot = await _snapshot(kind, workspace_dir, f"wip(devclaw): interrupted by usage limit (session {task_id[:8]})")
         if task is not None and task.pause_count >= MAX_PAUSE_REQUEUES:
             msg = f"exceeded {MAX_PAUSE_REQUEUES} usage-limit pauses; last: {text[:300]}"
             self._store.mark_failed(task_id, msg, exit=EXIT_INTERRUPTED, exit_detail=msg[:400])
             self._check_and_trip_breaker(workspace_dir, task_id)
             return True
-        snapshot = await _snapshot(kind, workspace_dir, f"wip(devclaw): interrupted by usage limit (session {task_id[:8]})")
         self._store.requeue_task(task_id)
         sys.stderr.write(f"task-queue: session {task_id} hit {cls.kind.value} — pausing dispatch "
                          f"~{backoff}s, requeued (wip: {snapshot})\n")

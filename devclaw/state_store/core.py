@@ -260,7 +260,9 @@ class StateStore(ControlPlaneMixin, EventsMixin, GoalsMixin, PreferencesMixin):
             ids = [r["id"] for r in self._db.execute(
                 "SELECT id FROM tasks WHERE status = 'running'").fetchall()]
             if ids:
-                self._db.execute("UPDATE tasks SET status = 'pending', started_at = NULL WHERE status = 'running'")
+                # session_id cleared: a session a restart killed is never resumed (#1152)
+                self._db.execute("UPDATE tasks SET status = 'pending', started_at = NULL, session_id = NULL "
+                                 "WHERE status = 'running'")
                 self._commit()
         return ids
 

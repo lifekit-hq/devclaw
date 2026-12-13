@@ -1,0 +1,127 @@
+"""The next session starts from the goal branch's unpushed work (#1152): an interrupted
+session, a failed hand-off or a restart never makes a goal rebuild from zero, and a review
+still reads the delivered head. Real git: a bare origin and one goal checkout."""
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from devclaw.engine import EngineRequest
+from devclaw.engine import workspace
+from devclaw.state_store import StateStore
+from devclaw.task_queue import TaskQueue
+
+
+def _git(cwd, *args) -> str:
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def _commit(repo, name: str) -> None:
+    (Path(repo) / name).write_text(name)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", f"add {name}")
+
+
+@pytest.fixture()
+def checkouts(tmp_path):
+    origin, ws, other = tmp_path / "origin.git", tmp_path / "ws", tmp_path / "other"
+    subprocess.run(["git", "init", "--bare", "-b", "main", str(origin)], check=True, capture_output=True)
+    for repo in (ws, other):
+        subprocess.run(["git", "clone", str(origin), str(repo)], check=True, capture_output=True)
+        _git(repo, "config", "user.email", "t@t")
+        _git(repo, "config", "user.name", "t")
+        if repo == ws:
+            _commit(ws, "base")
+            _git(ws, "push", "origin", "HEAD:main")
+    return ws, other
+
+
+async def test_unpushed_goal_work_reaches_the_next_session_and_no_review(tmp_path, checkouts, monkeypatch):
+    ws, other = checkouts
+    store = StateStore(str(tmp_path / "t.db"))
+    seen: list[set[str]] = []
+    resumes: list["str | None"] = []
+    todo: list = []
+
+    async def runner(req: EngineRequest):
+        seen.append({p.name for p in ws.iterdir() if p.name != ".git"})
+        resumes.append(req.resume_session_id)
+        return todo.pop(0)() if todo else {"status": "ok", "agent_output": "NOTHING: idle"}
+
+    queue = TaskQueue(store, runner=runner)
+
+    async def session(kind="implement_feature") -> set[str]:
+        ran = len(seen)
+        store.clear_workspace_break(str(ws))  # the breaker is not what is under test
+        queue.submit(kind=kind, workspace_dir=str(ws), goal="g", target_branch="goal/x")
+        await queue.drain()
+        assert len(seen) == ran + 1
+        return seen[-1]
+
+    def interrupted():
+        _commit(ws, "committed")
+        (ws / "dirty").write_text("half done")
+        raise RuntimeError("stream silence")
+
+    def failed_hand_off():
+        _commit(ws, "unshipped")
+        return {"status": "error", "error": "the hand-off did not ship"}
+
+    # no branch on origin yet: the local commits are the only copy
+    todo.append(interrupted)
+    await session()
+    todo.append(failed_hand_off)
+    assert await session() == {"base", "committed", "dirty"}
+    assert await session() == {"base", "committed", "dirty", "unshipped"}
+
+    # origin holds a delivered head; local goes strictly ahead of it
+    _git(ws, "push", "origin", "goal/x")
+    todo.append(lambda: (_commit(ws, "ahead"), {"status": "error", "error": "the hand-off did not ship"})[1])
+    await session()
+    delivered = {"base", "committed", "dirty", "unshipped"}
+    assert await session("review_repository") == delivered
+    assert await session() == delivered | {"ahead"}
+
+    # a restart: the orphaned row, resumed once before, left a dirty tree
+    store.create_task(id="orphan", kind="implement_feature", workspace_dir=str(ws), goal="g",
+                      target_branch="goal/x")
+    store.claim_pending("orphan")
+    store.requeue_task("orphan")
+    store.claim_pending("orphan")
+    store.set_task_session_id("orphan", "dead-session")
+    (ws / "at-restart").write_text("uncommitted")
+    queue = TaskQueue(store, runner=runner)
+    store.clear_workspace_break(str(ws))
+    queue.recover()
+    queue.pump()
+    await queue.drain()
+    assert resumes[-1] is None
+    # ...and a restart of a never-paused row, whose branch is placed again
+    store.create_task(id="orphan2", kind="implement_feature", workspace_dir=str(ws), goal="g",
+                      target_branch="goal/x")
+    store.claim_pending("orphan2")
+    (ws / "at-restart-2").write_text("uncommitted")
+    queue.recover()
+    queue.pump()
+    await queue.drain()
+    assert seen[-1] == delivered | {"ahead", "at-restart", "at-restart-2"}
+
+    # diverged: origin's tip wins
+    _git(other, "fetch", "origin")
+    _git(other, "checkout", "-b", "goal/x", "origin/goal/x")
+    _commit(other, "elsewhere")
+    _git(other, "push", "origin", "goal/x")
+    assert await session() == delivered | {"elsewhere"}
+
+    # origin dropped the branch after its PR merged: the local commits are spent (#394)
+    spent = _git(ws, "rev-parse", "goal/x")
+    _git(other, "push", "origin", "--delete", "goal/x")
+
+    async def merged(*_a):
+        return spent
+
+    monkeypatch.setattr(workspace, "_merged_pr_head", merged)
+    assert await session() == {"base"}
+    store.close()

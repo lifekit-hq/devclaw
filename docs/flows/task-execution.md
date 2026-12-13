@@ -29,13 +29,13 @@ tick again (settle wakes it)
   with its tree kept and `--resume`s its own session — the only path that resumes one — on a brief rebuilt from the issue as it reads now (an edited `## Done when` is seen, #1067);
 - no first frame within `DEVCLAW_FIRST_FRAME_S`, or a silent stream for
   `DEVCLAW_SILENCE_S` → the session's process group is killed, the tree is
-  snapshotted, `INTERRUPTED`; the next row resets the goal branch and starts a
-  fresh session (never `--resume` — the old session's edits are not in the tree);
+  snapshotted, `INTERRUPTED`; the next row starts a fresh session on the goal
+  branch, keeping its unpushed commits (never `--resume`);
 - the test pass (M/L goal with `## Done when` criteria, [architecture](../architecture.md#size-tests-first-one-mutation-1053-spec-048)) leaves its tests green before any code, writes no test, or leaves no `.devclaw/verify` → `BLOCKED` with that reason;
 - the code pass edits or deletes a test-pass file (a file named like a test, or runner config the issue does not name), or a critical criterion's one-line mutation leaves every test green → a refusal naming the file or the criterion is handed back like a red verify, and counts against the same rounds; a mutation check that could not run, a frozen file accepted after a conflicted merge of the base, or a test pass whose files are not named like tests (nothing frozen), passes and is posted once on the goal thread;
 - the head the hand-off shipped edits or deletes a test-pass file → `BLOCKED` naming the file; the pull request is left as pushed (the mutation check is not re-run on it);
 - the verify is red after `DEVCLAW_VERIFY_ROUNDS` (each round `--resume`s the same session in-run) →
-  `INTERRUPTED`; the next row starts a fresh session on the reset goal branch;
+  `INTERRUPTED`; the next row starts a fresh session on the kept goal branch;
 - the hand-off did not ship (`no-mistakes init` failed, or the branch's newest no-mistakes run does not carry the session's head or did not pass, or the session left uncommitted changes and no commit) → `INTERRUPTED` with the reason; a gate question only the owner can settle → `BLOCKED`.
 
 The request (`engine/__init__.py` → `EngineRequest`): `kind`, `workspace_dir`

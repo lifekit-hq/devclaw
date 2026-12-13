@@ -61,7 +61,9 @@ def _wip_commit_sync(host_dir: str, message: str) -> str:
         add = run("add", "-A")
         if add.returncode != 0:
             return f"git add failed: {(add.stderr or '').strip()[:120]}"
-        commit = run("commit", "-m", message, env_extra=git_identity_env())
+        # --no-verify: a snapshot ships nothing, and a hook that rejects half-done work
+        # would leave it for the next placement's `git clean` to delete
+        commit = run("commit", "--no-verify", "-m", message, env_extra=git_identity_env())
         if commit.returncode != 0:
             return f"git commit failed: {(commit.stderr or '').strip()[:120]}"
         return "committed"

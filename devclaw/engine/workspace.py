@@ -280,17 +280,39 @@ async def _reseed_merged_branch(
     return True
 
 
+async def _holds_unpushed(
+    workspace_dir: str, branch: str, start_ref: str, on_origin: bool, default_branch: str,
+) -> bool:
+    """Whether the local ``branch`` holds work the next session must start from
+    (#1152). With the branch on origin, local is strictly ahead of it; without,
+    local has commits of its own beyond ``start_ref`` that no merged PR already
+    carries. Behind or diverged is False: origin's tip wins."""
+    local = f"refs/heads/{branch}"
+    rc, count = await _run("git", "rev-list", "--count", f"{start_ref}..{local}", cwd=workspace_dir)
+    if rc != 0 or count == "0":
+        return False
+    if on_origin:
+        rc, _ = await _run("git", "merge-base", "--is-ancestor", start_ref, local, cwd=workspace_dir)
+        return rc == 0
+    # origin dropped a merged branch: its commits are spent (#394), not unpushed
+    merged_head = await _merged_pr_head(workspace_dir, branch, default_branch)
+    if merged_head is None:
+        return True
+    rc, _ = await _run("git", "merge-base", "--is-ancestor", local, merged_head, cwd=workspace_dir)
+    return rc != 0
+
+
 async def prepare_workspace(
     workspace_dir: str,
     repo_url: str | None = None,
     branch: str | None = None,
     base_branch: str | None = None,
+    read_only: bool = False,
 ) -> str:
-    """Ensure ``workspace_dir`` is a pristine checkout of either the repo's
-    default branch (when ``branch`` is None) OR the named ``branch`` at its
-    latest tip. Clones from ``repo_url`` if the dir isn't a repo. Returns the
-    name of the branch the working tree ended up on. Raises
-    :class:`WorkspaceError` on failure.
+    """Ensure ``workspace_dir`` is a clean checkout of either the repo's
+    default branch (when ``branch`` is None) OR the named ``branch``. Clones
+    from ``repo_url`` if the dir isn't a repo. Returns the name of the branch
+    the call placed. Raises :class:`WorkspaceError` on failure.
 
     The ``branch`` arg is the Pillar 1 / Pillar 2 hook: each per-item task in
     a checklist-mode goal passes ``branch="goal/<goal_id>"`` so subsequent
@@ -299,7 +321,10 @@ async def prepare_workspace(
     2026-06-26 finance-sentry-mcp-v3 PR-fan-out failure). When the goal
     branch doesn't exist yet (first item) it is created from the default
     branch at latest origin; otherwise it is fetched + reset to its own
-    remote tip (preserving the agent's accumulated work) — EXCEPT when that
+    remote tip. A local branch holding unpushed work is kept instead (#1152,
+    :func:`_holds_unpushed`): an interrupted session or a failed hand-off is
+    recovered by reading the repo. ``read_only`` (a review) reads origin's tip
+    on a detached HEAD and leaves the local branch where it is. EXCEPT when the
     branch's PR has since been MERGED (#394): a squash-merged branch
     conflicts with the default branch by construction, so prep re-seeds it
     (fully-landed branch → deleted on origin + recreated fresh from the
@@ -349,8 +374,8 @@ async def prepare_workspace(
         return default_branch
 
     # Goal-branch path. Start clean (drop any untracked debris from a prior
-    # task), then either fast-forward the existing branch to its remote tip
-    # OR create it fresh from the default branch.
+    # task), then keep the local branch's unpushed work, reset it to its remote
+    # tip, OR create it fresh from the default branch.
     rc, _ = await _run(*_CLEAN_CMD, cwd=workspace_dir)
     if rc != 0:
         # clean failure is rare and not load-bearing here — log via the error
@@ -388,26 +413,20 @@ async def prepare_workspace(
                 workspace_dir, branch, default_branch, merged_head
             ):
                 return branch
-        # Branch exists on origin — check it out and reset to its tip so we
-        # have ALL prior items' commits. (A force-reset is safe because we
-        # never write to this branch except via push from devclaw itself.)
-        rc, out = await _run(
-            "git", "checkout", "-f", "-B", branch, f"origin/{branch}",
-            cwd=workspace_dir,
-        )
-        if rc != 0:
-            raise WorkspaceError(f"checkout goal branch {branch} failed: {out[-300:]}")
+    # A branch not on origin yet starts from origin/<default>, the same point a
+    # single-PR rerun would; a direct task's caller-chosen base
+    # (v1-helper-resurface O3) wins when provided.
+    on_origin = rc_remote == 0
+    start_ref = f"origin/{branch}" if on_origin else f"origin/{base_branch or default_branch}"
+    target: tuple[str, ...]
+    if read_only:
+        # detached: moving the local branch would drop the unpushed work on it
+        target = ("--detach", start_ref)
+    elif await _holds_unpushed(workspace_dir, branch, start_ref, on_origin, default_branch):
+        target = (branch,)
     else:
-        # First item of the goal — branch from origin/<default> so the goal
-        # starts at the same point a single-PR rerun would. A direct task's
-        # caller-chosen base (v1-helper-resurface O3) wins when provided.
-        start_ref = f"origin/{base_branch or default_branch}"
-        rc, out = await _run(
-            "git", "checkout", "-f", "-B", branch, start_ref,
-            cwd=workspace_dir,
-        )
-        if rc != 0:
-            raise WorkspaceError(
-                f"create branch {branch} from {start_ref} failed: {out[-300:]}"
-            )
+        target = ("-B", branch, start_ref)
+    rc, out = await _run("git", "checkout", "-f", *target, cwd=workspace_dir)
+    if rc != 0:
+        raise WorkspaceError(f"checkout goal branch {branch} failed: {out[-300:]}")
     return branch
