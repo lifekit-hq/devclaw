@@ -3,11 +3,9 @@
 Folded in from goalclaw. Now that the goal layer lives INSIDE devclaw, devclaw
 owns the goal↔repo↔workspace lifecycle end to end (this is the seam-relocation
 the 2026-06-06 brainstorm wanted — it falls out for free once the two services
-are one process). Before each code action we make the workspace a **pristine
-checkout of the repo's default branch at latest origin** — clone if missing,
-else fetch + hard-reset + clean. That keeps a multi-item goal's actions from
-piling onto each other's branches, and naturally picks up whatever PRs got
-merged since the last action.
+are one process). Before each code action we place the checkout — clone if
+missing, else fetch and clean — on the default branch at latest origin or on the
+goal's own branch: :func:`prepare_workspace` states what each path keeps.
 """
 
 from __future__ import annotations
@@ -209,8 +207,8 @@ async def _reseed_merged_branch(
     pre-squash commits main now contains in squashed form (the closeloop-bench
     PR #8 morning: three gate-green deliveries piled onto a spent branch, none
     could land). Returns True when the workspace is ready on a re-seeded
-    ``branch``; False means "no safe re-seed — fall back to today's
-    reset-to-remote-tip", in which case delivery still works and the settle-
+    ``branch``; False means "no safe re-seed — fall back to the ordinary
+    goal-branch placement", in which case delivery still works and the settle-
     time mergeability probe makes any conflict loud.
 
     Two shapes, both reconciling the REMOTE too (delivery pushes plain, so a
@@ -333,7 +331,7 @@ async def prepare_workspace(
     default tip; post-merge commits → rebased onto the default tip, remote
     force-with-lease'd to match) so delivery N+1 starts landable. See
     :func:`_reseed_merged_branch`; every non-understood shape falls back to
-    the plain reset-to-remote-tip.
+    the ordinary placement above.
 
     ``base_branch`` (v1-helper-resurface P1, proposal O3) only matters when a
     named ``branch`` does NOT exist on origin yet: the fresh branch is created
@@ -404,7 +402,7 @@ async def prepare_workspace(
         # is spent (or carries a spent base) — re-seed so the next delivery
         # starts landable instead of piling onto a structurally-conflicting
         # branch. Best-effort: no merged PR / no GitHub / any doubt → the
-        # plain reset below, exactly the pre-#394 behavior.
+        # ordinary placement below.
         #
         # HARD-SCOPED to devclaw's own ``goal/<id>`` namespace: the re-seed
         # deletes and force-pushes REMOTE branches, and the only branches
