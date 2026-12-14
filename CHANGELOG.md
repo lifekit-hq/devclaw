@@ -2,6 +2,17 @@
 
 All notable changes to devclaw. Newest first. One release candidate tagged (`v0.1.0-rc.1`); every section is dated by the day its work landed on `main`.
 
+## [2.11.1](https://github.com/lifekit-hq/devclaw/compare/v2.11.0...v2.11.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **engine:** clear dead git locks on recovery and keep partial snapshots ([#1160](https://github.com/lifekit-hq/devclaw/issues/1160)) ([7ddf7c9](https://github.com/lifekit-hq/devclaw/commit/7ddf7c9f0c8b25c308d133db07773ce09a69bf0a))
+* **engine:** keep unpushed commits on merged-PR reseed; never reseed on review ([#1161](https://github.com/lifekit-hq/devclaw/issues/1161)) ([fc353c4](https://github.com/lifekit-hq/devclaw/commit/fc353c428a4fe293bdccde697e3e15efe02996b1))
+* **engine:** start the next session from the goal branch's unpushed work ([#1158](https://github.com/lifekit-hq/devclaw/issues/1158)) ([db9b401](https://github.com/lifekit-hq/devclaw/commit/db9b4017c8b24f5ef46d72cbb9af899113e96f22))
+* **goal:** a goal whose branch cannot be placed stops with the fact ([#1162](https://github.com/lifekit-hq/devclaw/issues/1162)) ([b9ee6fb](https://github.com/lifekit-hq/devclaw/commit/b9ee6fb6d7e40f5eec1cab7dae99df82558690ee))
+* **goal:** do nothing when a tick cannot read an issue or its thread ([#1153](https://github.com/lifekit-hq/devclaw/issues/1153)) ([cd3a67e](https://github.com/lifekit-hq/devclaw/commit/cd3a67eb846d0356b9eb89ff5926e1f1cc1b4b22))
+
 ## [2.11.0](https://github.com/lifekit-hq/devclaw/compare/v2.10.0...v2.11.0) (2026-12-10)
 
 
