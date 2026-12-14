@@ -9,6 +9,7 @@ ruling resumes it, a bounded number of times (#1064)."""
 from __future__ import annotations
 
 import json
+import subprocess
 from dataclasses import replace
 
 import pytest
@@ -975,6 +976,11 @@ async def _waiting_on_the_owner(harness, case):
         store.claim_pending(t.id)
         store.mark_done(t.id, "{}", exit=EXIT_DONE)
         return await tick_goal(store.get_goal(goal.id), ctx(FakeWorld()))
+    if case == "workspace prep failed":
+        stalling = await _stalled(harness, "unleased")
+        for _ in range(4):
+            assert await tick_goal(store.get_goal(goal.id), stalling) == "unleased"
+        return await tick_goal(store.get_goal(goal.id), ctx(FakeWorld()))
     if case == "red CI after a green local verify":
         await _delivered(store, goal, ctx)
         return await tick_goal(store.get_goal(goal.id), ctx(FakeWorld(pr=RED)))
@@ -1004,7 +1010,7 @@ async def _waiting_on_the_owner(harness, case):
 
 OWNER_WAITING_STOPS = ["hard to reverse", "SCOPE_EXCEEDED", "DONE without a PR", "done-gate unreadable twice",
                        "done-gate unreadable", "done-gate question", "done-gate refused",
-                       "red CI after a green local verify"]
+                       "red CI after a green local verify", "workspace prep failed"]
 
 
 def test_every_owner_waiting_stop_has_a_case():
@@ -1154,3 +1160,60 @@ async def test_one_failed_read_neither_erases_an_owner_stall_nor_outlives_the_re
     assert await tick_goal(store.get_goal(goal.id), failed) == "unreadable"
     assert await tick_goal(store.get_goal(goal.id), ctx(world)) == "blocked"
     assert store.get_goal(goal.id).stall_kind == waits
+
+
+# ---- #1159: a goal whose branch cannot be placed stops with the fact ------------------------------
+
+async def test_a_branch_that_cannot_be_placed_stops_on_the_fourth_row(harness, tmp_path):
+    """Fail-loud: placement failing for real (an unfetchable origin) is retried until the breaker's 3 rows plus
+    the first after its hold, then stops once — the fact posted, filed with the fleet, one ping."""
+    store, queue, rec, goal, ctx = harness
+    subprocess.run(["git", "init", "-q", goal.workspace_dir], check=True)
+    subprocess.run(["git", "-C", goal.workspace_dir, "remote", "add", "origin", str(tmp_path / "gone")], check=True)
+    decide, world = FakeFleet("filed"), _Thread(rec)
+
+    async def tick():
+        outcome = await tick_goal(store.get_goal(goal.id), ctx(world, decide))
+        await queue.drain()
+        return outcome
+
+    assert [await tick() for _ in range(4)] == ["spawned", "resumed", "resumed", "resumed"]
+    assert _sessions(store, goal.id)[0].status == "pending" and rec.comments == []  # the breaker holds the 4th
+    store.clear_workspace_break(goal.workspace_dir)
+    queue.pump()
+    await queue.drain()
+    assert [await tick(), await tick()] == ["blocked", "blocked"]
+    assert len(_sessions(store, goal.id)) == 4 and len(rec.comments) == len(rec.pings) == len(decide.calls) == 1
+    assert "devclaw:block" in rec.comments[0][1] and "fetch failed" in rec.comments[0][1]
+    world.comments.append(_comment(2000, 1, "@devclaw the remote is back"))
+    assert await tick() == "resumed" and len(_sessions(store, goal.id)) == 5
+
+
+async def test_a_placement_failure_that_clears_earlier_never_blocks(harness):
+    store, queue, rec, goal, ctx = harness
+    stalling = await _stalled(harness, "unleased")
+    for _ in range(2):
+        for _ in range(3):
+            assert await tick_goal(store.get_goal(goal.id), stalling) == "unleased"
+        assert await tick_goal(store.get_goal(goal.id), ctx(FakeWorld())) == "resumed"  # placed this time
+        t = _sessions(store, goal.id)[0]
+        store.claim_pending(t.id)
+        store.mark_failed(t.id, "x", exit="INTERRUPTED", exit_detail="engine error: silent stream")
+    assert rec.comments == [] and rec.pings == []
+
+
+async def test_an_unplaced_review_the_fleet_resumes_stays_a_review(harness):
+    """The resume keeps the kind, also when the re-read behind the ruling fails and the next tick owes it."""
+    store, queue, rec, goal, ctx = harness
+    await tick_goal(goal, ctx(FakeWorld()))
+    t = _sessions(store, goal.id)[0]
+    store.claim_pending(t.id)
+    store.mark_done(t.id, "{}", pr_url="u", exit=EXIT_DONE)
+    stalling = await _stalled(harness, "unleased")
+    stalling.world = FakeWorld(pr=GREEN).reader()
+    for _ in range(4):
+        assert await tick_goal(store.get_goal(goal.id), stalling) == "unleased"
+    world, decide = _Thread(rec, pr=GREEN), FakeFleet("recorded")
+    assert await tick_goal(store.get_goal(goal.id), _reads_once(ctx(world, decide))) == "unreadable"
+    assert await tick_goal(store.get_goal(goal.id), ctx(world, decide)) == "gate"
+    assert _sessions(store, goal.id)[0].kind == "review_repository" and len(decide.calls) == 1

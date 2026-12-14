@@ -25,7 +25,7 @@ Validation (runner): a line with `options:` but fewer than two readable options 
 
 | Field | Type | Source |
 |---|---|---|
-| `kind` | `session` \| `env` \| `done-gate refused` \| `red CI` \| `delivery refused` \| `DONE without a PR` \| a recorded stall: `hard to reverse` \| `SCOPE_EXCEEDED` \| `ci pending` \| `unreadable` \| `unleased` (#1066) | last task exit + `result_json` + `last_seen` (research R4); a stall comes from the goal's `stall` (see `docs/architecture.md`), shown when no session-authored row applies, and works for a goal with no task yet |
+| `kind` | `session` \| `env` \| `done-gate refused` \| `red CI` \| `delivery refused` \| `DONE without a PR` \| a recorded stall's kind (#1066; `STALLS` and `OWNER_STALLS` in `devclaw/state_store/goals.py`) | last task exit + `result_json` + `last_seen` (research R4); a stall comes from the goal's `stall` (see `docs/architecture.md`), shown when no session-authored row applies, and works for a goal with no task yet |
 | `question` | string | the session's question, the verdict summary, the CI head, the credential name |
 | `options` | string[] | session blocks only; `[]` otherwise |
 | `recommended` | int | as above; `-1` otherwise |

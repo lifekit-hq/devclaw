@@ -15,7 +15,7 @@ from typing import Awaitable, Callable, Optional
 from .. import claim as _claim, config as _config, fleet as _fleet
 from ..engine.workspace import lease_goal_checkout, remove_goal_checkout
 from ..plan.lint import scope_section
-from ..state_store import EXIT_BLOCKED, EXIT_DELIVERED, EXIT_DONE, EXIT_INTERRUPTED, EXIT_NOTHING, EXIT_REVIEW, Goal, StateStore, Task, records_stall
+from ..state_store import EXIT_BLOCKED, EXIT_DELIVERED, EXIT_DONE, EXIT_INTERRUPTED, EXIT_NOTHING, EXIT_REVIEW, UNPLACED_ROWS, Goal, StateStore, Task, records_stall
 from . import donegate as _donegate, github as _gh
 from .notify import Notifier
 from .world import World, WorldReader
@@ -58,7 +58,7 @@ async def _ping(ctx: TickContext, text: str) -> None:
 async def _spawn(ctx: TickContext, goal: Goal, world: World, kind: str, outcome: str, refused: str = "") -> str:
     """Create the row inside one transaction with the fingerprint it was given,
     in the goal's leased worktree. No worktree, no session: the row settles
-    ``INTERRUPTED`` with the lease error, so the next tick tries again."""
+    ``INTERRUPTED`` with the lease error and is retried, up to ``UNPLACED_ROWS``."""
     checkout, unplaced = goal.workspace_dir, None
     try:
         checkout = await ctx.lease(goal.workspace_dir, goal.repo_url, goal.id)
@@ -153,8 +153,8 @@ async def _tick(goal: Goal, ctx: TickContext) -> str:
 
     # a resume is on the thread and no session ran since (the re-read behind it failed): run it, post nothing twice
     owed = [c for c in world.comments if c.marker in ("scope", "decided") and last and c.field("task") == last.id and c.field("head") == (head or "-")]
-    if owed and not world.blocked:
-        gate = owed[-1].id > world.last_instruction_id and owed[-1].field("why") in ("done-gate_unreadable", "SCOPE_EXCEEDED")
+    if last and owed and not world.blocked:
+        gate = owed[-1].id > world.last_instruction_id and (owed[-1].field("why") in ("done-gate_unreadable", "SCOPE_EXCEEDED") or (owed[-1].field("why"), last.kind) == ("workspace_prep_failed", "review_repository"))
         return await _spawn(ctx, goal, world, *(("review_repository", "gate") if gate else ("implement_feature", "resumed")))
 
     # a session that ended BLOCKED: post its question once, then wait
@@ -175,9 +175,10 @@ async def _tick(goal: Goal, ctx: TickContext) -> str:
                             text=f"{detail}\n\n{logs}".strip())
 
     if last is not None and last.exit == EXIT_INTERRUPTED:
-        if last.kind == "review_repository":
-            return await _spawn(ctx, goal, world, "review_repository", "gate")
-        return await _spawn(ctx, goal, world, "implement_feature", "resumed")
+        retry = ("review_repository", "gate") if last.kind == "review_repository" else ("implement_feature", "resumed")
+        if store.goal_branch_unplaced(goal.id) and not world.block_exists(task_id=last.id):  # no session can run: say so (#1159)
+            return await _block(ctx, goal, world, task_id=last.id, head=head, kind="workspace prep failed", resume=retry, text=f"`{goal.branch}` could not be prepared {UNPLACED_ROWS} times running, so no session ran:\n\n```\n{last.exit_detail}\n```")
+        return await _spawn(ctx, goal, world, *retry)
 
     # a verdict is about the head the review read; a moved PR falls through to a fresh session
     if last is not None and last.exit == EXIT_REVIEW and (last.pre_run_sha or head) == head:

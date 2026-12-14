@@ -30,7 +30,10 @@ if TYPE_CHECKING:
 #: is absent: it is a BLOCKED exit, which the export reads from the last task itself.
 OWNER_STALLS = frozenset({"hard to reverse", "SCOPE_EXCEEDED", "DONE without a PR", "done-gate unreadable twice",
                           "done-gate unreadable", "done-gate question", "done-gate refused",
-                          "red CI after a green local verify"})
+                          "red CI after a green local verify", "workspace prep failed"})
+#: newest rows that failed to place the branch before the goal stops: the 3 that trip the breaker, then the
+#: first after its hold (#1159)
+UNPLACED_ROWS = 4
 #: tick outcomes that leave a goal waiting with nothing in flight → what the console and the export say
 STALLS = {"ci pending": "CI is still running on the delivered head", "unreadable": "GitHub could not be read for this goal",
           "unleased": "no worktree could be leased for the next session"}
@@ -99,6 +102,14 @@ class GoalsMixin:
         with self._lock:
             rows = self._db.execute(sql).fetchall()
         return [_row_to_goal(r) for r in rows]
+
+    def goal_branch_unplaced(self, goal_id: str) -> bool:
+        """Whether the newest ``UNPLACED_ROWS`` task rows all failed workspace prep — read, never counted."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT exit_detail FROM tasks WHERE parent_goal_id = ? ORDER BY created_at DESC LIMIT ?",
+                (goal_id, UNPLACED_ROWS)).fetchall()
+        return len(rows) == UNPLACED_ROWS and all(str(r[0]).startswith("workspace prep failed") for r in rows)
 
     def set_goal_last_seen(self, goal_id: str, world_json: str) -> None:
         with self._lock:
