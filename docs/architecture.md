@@ -140,18 +140,22 @@ Placing the branch keeps the next session's starting point (#1152): a local goal
 branch strictly ahead of `origin/<branch>`, or with commits of its own while
 origin has no such branch, is kept; behind or diverged, origin's tip wins. A
 review reads origin's tip on a detached HEAD and leaves the local branch alone.
-A branch whose PR merged is re-seeded (#394): while origin still has it, the
-re-seed works from origin's branch and drops what is only local; once origin has
-dropped it, local commits from before the merge are spent and those built on the
-merge commit are kept. Dirty work reaches the branch as a `wip(devclaw)` commit
-when a session is interrupted or blocked, and at startup for each implement row a
+A branch whose PR merged is re-seeded (#394), never by a review: while origin
+still has it, the re-seed rebases origin's commits past the merged head onto the
+default branch (or deletes the branch when there are none) and replays unpushed
+local commits on top without pushing them (#1156). A conflict, a refused push or
+a merge commit among the unpushed ones stops the re-seed with neither branch
+moved, and the placement above applies. Once origin has dropped the branch,
+local commits from before the merge are spent and those built on the merge
+commit are kept. Dirty work reaches the branch as a `wip(devclaw)` commit when a
+session is interrupted or blocked, and at startup for each implement row a
 restart orphaned; that row reruns in a fresh session. A snapshot keeps every
 file git can add and logs the ones it cannot. Before those startup snapshots,
 recovery removes the `index.lock`, `HEAD.lock` and goal-branch ref lock of every
-orphaned row with a goal branch, review rows included, and logs each path (#1155):
-the restart left no live git process. That is the only place the host removes a
-git lock; while the server stays up, placement under a leftover lock fails and
-deletes nothing.
+orphaned row with a goal branch, review rows included, and logs each path
+(#1155): the restart left no live git process. That is the only place the host
+removes a git lock; while the server stays up, placement under a leftover lock
+fails and deletes nothing.
 
 | Result | Exit | Row |
 |---|---|---|
