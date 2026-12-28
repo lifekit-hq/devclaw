@@ -116,6 +116,8 @@ uses to merge, so the timing and the verdict comment are the evidence for who
 merged, not the account name. Five bugs is a spot check, not a rate. The
 repository is private and is not linked.
 
+![The five fix pull requests: one agent commit each, and each merge 3 to 5 seconds after the done-gate's achieved verdict](./assets/seeded-trial-fixes.svg)
+
 ## The v0.1 result: not achieved
 
 **The promise** ([#178](https://github.com/lifekit-hq/devclaw/issues/178), 2026-07-09): a bounded ticket produces a PR that is

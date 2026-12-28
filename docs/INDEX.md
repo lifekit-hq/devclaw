@@ -15,7 +15,7 @@ docs/
 ├── reference/         env vars, the MCP tools
 ├── runbooks/          doctor, live shakedown, webhooks, self-deploy, the worker image, no-mistakes in the container
 ├── spikes/            dated experiments that settle one design question
-└── assets/            console screenshots (the case study's) and the demo walkthrough clip (the README's)
+└── assets/            console screenshots (the case study's) the demo walkthrough clip (the README's) and the seeded-trial figure
 ```
 
 Direction memory lives in [`../specs/`](../specs/): spec 046 is the design;
