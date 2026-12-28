@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 750 350" width="750" height="350" font-family="sans-serif" font-size="13">
+<rect width="750" height="350" fill="#ffffff"/>
+<text x="20" y="28" font-size="15" font-weight="bold" fill="#1f2328">The five seeded-bug fixes, 2026-11-17 (UTC), from the pull request records</text>
+<line x1="150" y1="48" x2="150" y2="262" stroke="#d0d7de"/><text x="150" y="282" text-anchor="middle" fill="#57606a">20:40</text>
+<line x1="240" y1="48" x2="240" y2="262" stroke="#d0d7de"/><text x="240" y="282" text-anchor="middle" fill="#57606a">20:50</text>
+<line x1="330" y1="48" x2="330" y2="262" stroke="#d0d7de"/><text x="330" y="282" text-anchor="middle" fill="#57606a">21:00</text>
+<line x1="420" y1="48" x2="420" y2="262" stroke="#d0d7de"/><text x="420" y="282" text-anchor="middle" fill="#57606a">21:10</text>
+<line x1="510" y1="48" x2="510" y2="262" stroke="#d0d7de"/><text x="510" y="282" text-anchor="middle" fill="#57606a">21:20</text>
+<line x1="600" y1="48" x2="600" y2="262" stroke="#d0d7de"/><text x="600" y="282" text-anchor="middle" fill="#57606a">21:30</text>
+<line x1="690" y1="48" x2="690" y2="262" stroke="#d0d7de"/><text x="690" y="282" text-anchor="middle" fill="#57606a">21:40</text>
+<text x="20" y="79" fill="#1f2328">Fix 1</text>
+<line x1="167.6" y1="75" x2="193.2" y2="75" stroke="#8c959f" stroke-width="3"/>
+<circle cx="167.6" cy="75" r="5" fill="#0969da"/><circle cx="193.2" cy="75" r="5" fill="#1a7f37"/>
+<text x="205" y="79" fill="#1f2328">merged 4 s after the verdict</text>
+<text x="20" y="121" fill="#1f2328">Fix 2</text>
+<line x1="210.2" y1="117" x2="240.1" y2="117" stroke="#8c959f" stroke-width="3"/>
+<circle cx="210.2" cy="117" r="5" fill="#0969da"/><circle cx="240.1" cy="117" r="5" fill="#1a7f37"/>
+<text x="252" y="121" fill="#1f2328">merged 5 s after the verdict</text>
+<text x="20" y="163" fill="#1f2328">Fix 3</text>
+<line x1="261.0" y1="159" x2="428.7" y2="159" stroke="#8c959f" stroke-width="3"/>
+<circle cx="261.0" cy="159" r="5" fill="#0969da"/><circle cx="428.7" cy="159" r="5" fill="#1a7f37"/>
+<text x="441" y="163" fill="#1f2328">merged 3 s after the verdict</text>
+<text x="20" y="205" fill="#1f2328">Fix 4</text>
+<line x1="442.4" y1="201" x2="606.9" y2="201" stroke="#8c959f" stroke-width="3"/>
+<circle cx="442.4" cy="201" r="5" fill="#0969da"/><circle cx="606.9" cy="201" r="5" fill="#1a7f37"/>
+<text x="430" y="205" text-anchor="end" fill="#1f2328">merged 4 s after the verdict</text>
+<text x="20" y="247" fill="#1f2328">Fix 5</text>
+<line x1="624.2" y1="243" x2="653.0" y2="243" stroke="#8c959f" stroke-width="3"/>
+<circle cx="624.2" cy="243" r="5" fill="#0969da"/><circle cx="653.0" cy="243" r="5" fill="#1a7f37"/>
+<text x="612" y="247" text-anchor="end" fill="#1f2328">merged 3 s after the verdict</text>
+<circle cx="150" cy="306" r="5" fill="#0969da"/><text x="162" y="310" fill="#1f2328">agent commit (one commit each, no human commits)</text>
+<circle cx="150" cy="326" r="5" fill="#1a7f37"/><text x="162" y="330" fill="#1f2328">done-gate verdict: achieved</text>
+</svg>

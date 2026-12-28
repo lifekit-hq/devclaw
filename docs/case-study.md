@@ -1,8 +1,8 @@
 # devclaw: case study and evidence
 
 What devclaw is, what it delivered, what failed, and what it costs to run.
-Every claim links to a record in a public repository. Written 2026-10-21, after
-the re-cut ([#961](https://github.com/lifekit-hq/devclaw/issues/961), [#964](https://github.com/lifekit-hq/devclaw/issues/964), [#965](https://github.com/lifekit-hq/devclaw/issues/965)) landed on `main`.
+Every claim links to a record in a public repository. Archived December 2026,
+read-only since. Written 2026-10-21, after the re-cut ([#961](https://github.com/lifekit-hq/devclaw/issues/961), [#964](https://github.com/lifekit-hq/devclaw/issues/964), [#965](https://github.com/lifekit-hq/devclaw/issues/965)) landed on `main`.
 
 ## What makes it distinct
 
@@ -21,7 +21,7 @@ mechanics are in [`architecture.md`](./architecture.md#the-done-gate).
 
 ## The console
 
-Captured on 2026-10-21 from the hosted demo,
+Captured on 2026-12-28 (the console's Warm look) from the hosted demo,
 [lifekit-hq.github.io/devclaw](https://lifekit-hq.github.io/devclaw/) ([#963](https://github.com/lifekit-hq/devclaw/issues/963)),
 at 1280×800. The demo runs on invented fixture data and sends nothing.
 
@@ -75,11 +75,12 @@ passes all three checks below. All three can be read from GitHub alone.
 | finance-sentry | [#601](https://github.com/lifekit-hq/finance-sentry/pull/601) | 2026-09-07 | refactor(553): one ordered categorization ladder on every ingest path | 2 | +1448 / −89 |
 | finance-sentry | [#588](https://github.com/lifekit-hq/finance-sentry/pull/588) | 2026-09-08 | feat(research): re-probe retired news sources so retirement is not… | 1 | +725 / −61 |
 
-**How this was counted.** These are 16 of the 48 merged PRs that pass checks 1
-and 2 (22 in devclaw, 26 in finance-sentry). The other 32 have at least one
+**How this was counted.** These are 16 of the 42 merged PRs that pass checks 1
+and 2 (22 in devclaw, 20 in finance-sentry, recounted 2026-12-28; the first count
+was 26 in finance-sentry). The other 26 have at least one
 commit under a human identity. That commit was either a hand fix or a worker
 commit made before the worker had its own git identity. The record cannot tell
-the two apart, so none of the 32 are counted. To reproduce the list:
+the two apart, so none of the 26 are counted. To reproduce the list:
 
 ```bash
 gh pr list -R lifekit-hq/<repo> --state merged --label devclaw --limit 100 \
@@ -93,11 +94,29 @@ gh api repos/lifekit-hq/<repo>/pulls/<n>/commits --jq '.[].commit.author'
   sandbox, under the v1 goal layer until 2026-09-13 and the v2 goal layer after
   it.
 - The current engine is `claude -p` in a treehouse worktree, shipping through
-  no-mistakes. It has not yet delivered a real PR. [#961](https://github.com/lifekit-hq/devclaw/issues/961) records that check as
-  untested.
+  no-mistakes. When this page was written it had not delivered a real PR
+  ([#961](https://github.com/lifekit-hq/devclaw/issues/961) recorded that check
+  as untested). It has since: two unattended merges in November
+  ([#1012](https://github.com/lifekit-hq/devclaw/pull/1012),
+  [#1014](https://github.com/lifekit-hq/devclaw/pull/1014)) and the seeded-bug
+  trial below.
 - Some titles read badly, for example `merge: bring spec 038 up…`. Delivery
   titled a goal PR after its latest increment, not after its most important
   one ([#823](https://github.com/lifekit-hq/devclaw/issues/823)). The no-mistakes hand-off now writes the title.
+
+## A seeded-bug trial
+
+On 2026-11-17 I ran the final engine against a private practice repository. It
+held five planted bugs, each with a hidden acceptance check that the obvious
+one-line fix fails. devclaw fixed all five. Every fix branch carried only the
+agent's commits, each session's own verify run (which includes the hidden
+checks) passed, and each merge landed 3 to 5 seconds after the done-gate's own
+verdict comment. GitHub records those merges under my account, which devclaw
+uses to merge, so the timing and the verdict comment are the evidence for who
+merged, not the account name. Five bugs is a spot check, not a rate. The
+repository is private and is not linked.
+
+![The five fix pull requests: one agent commit each, and each merge 3 to 5 seconds after the done-gate's achieved verdict](./assets/seeded-trial-fixes.svg)
 
 ## The v0.1 result: not achieved
 
