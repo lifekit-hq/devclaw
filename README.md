@@ -99,14 +99,8 @@ The full record, failures included: [case study](./docs/case-study.md) and
 
 Details: [case study](./docs/case-study.md) and [postmortem](./docs/postmortem.md).
 
-**A seeded-bug trial.** On 2026-11-17 I ran the final engine against a private
-practice repository. It held five planted bugs, each with a hidden acceptance
-check that the obvious one-line fix fails. devclaw fixed all five. Every fix
-branch carried only the agent's commits, and each merge landed 3 to 5 seconds
-after the done-gate's own verdict comment. GitHub records those merges under my
-account, which devclaw uses to merge, so the timing and the verdict comment are
-the evidence for who merged, not the account name. Five bugs is a spot check,
-not a rate.
+The seeded-bug trial of 2026-11-17 is written up in the
+[case study](./docs/case-study.md#a-seeded-bug-trial).
 
 ## The console
 

@@ -94,11 +94,27 @@ gh api repos/lifekit-hq/<repo>/pulls/<n>/commits --jq '.[].commit.author'
   sandbox, under the v1 goal layer until 2026-09-13 and the v2 goal layer after
   it.
 - The current engine is `claude -p` in a treehouse worktree, shipping through
-  no-mistakes. It has not yet delivered a real PR. [#961](https://github.com/lifekit-hq/devclaw/issues/961) records that check as
-  untested.
+  no-mistakes. When this page was written it had not delivered a real PR
+  ([#961](https://github.com/lifekit-hq/devclaw/issues/961) recorded that check
+  as untested). It has since: two unattended merges in November
+  ([#1012](https://github.com/lifekit-hq/devclaw/pull/1012),
+  [#1014](https://github.com/lifekit-hq/devclaw/pull/1014)) and the seeded-bug
+  trial below.
 - Some titles read badly, for example `merge: bring spec 038 up…`. Delivery
   titled a goal PR after its latest increment, not after its most important
   one ([#823](https://github.com/lifekit-hq/devclaw/issues/823)). The no-mistakes hand-off now writes the title.
+
+## A seeded-bug trial
+
+On 2026-11-17 I ran the final engine against a private practice repository. It
+held five planted bugs, each with a hidden acceptance check that the obvious
+one-line fix fails. devclaw fixed all five. Every fix branch carried only the
+agent's commits, each session's own verify run (which includes the hidden
+checks) passed, and each merge landed 3 to 5 seconds after the done-gate's own
+verdict comment. GitHub records those merges under my account, which devclaw
+uses to merge, so the timing and the verdict comment are the evidence for who
+merged, not the account name. Five bugs is a spot check, not a rate. The
+repository is private and is not linked.
 
 ## The v0.1 result: not achieved
 

@@ -30,9 +30,9 @@ what it implies.
   fingerprint unchanged, so the tick waited for a comment (fixed since by #1093).
 - **It duplicates firstmate's execution layer** and has so far not beaten it.
 
-## What we are doing about it
+## What we planned
 
-The plan is [#1082](https://github.com/lifekit-hq/devclaw/issues/1082): a
+The plan was [#1082](https://github.com/lifekit-hq/devclaw/issues/1082): a
 planning stage that files a graph of sub-issues, four lint checks before any
 sub-issue is built, one approval per goal, and a scorecard against firstmate.
 The head-to-head never ran. The repository is archived (December 2026) and
@@ -41,4 +41,4 @@ the work moved to a maintained multi-agent tool.
 ## What we claim now
 
 Only what the records show: two unattended merges, a trial that merged none,
-and a design that has not yet shown it beats firstmate.
+and a design that did not show it beats firstmate.
