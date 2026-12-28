@@ -4,6 +4,7 @@
 // matching <link> tags live in src/index.html.
 import {readFileSync} from 'node:fs';
 import {mkdir} from 'node:fs/promises';
+import {themeColors} from '@lifekit-hq/tokens/brand';
 import {chromium} from '@playwright/test';
 
 const ICON = new URL(
@@ -13,7 +14,9 @@ const ICON = new URL(
 const OUT = new URL('../public/startup/', import.meta.url);
 const ICON_CSS_PX = 128;
 
-const SCHEMES = {light: '#f3f5f6', dark: '#0c1113'};
+// The surfaces lifekit-chrome-check holds the theme-color metas and the manifest to, read from the
+// installed tokens so the launch images follow the look when the library changes it.
+const SCHEMES = themeColors();
 // CSS device width x height and pixel ratio of each iPhone portrait launch screen.
 const DEVICES = [
   {width: 440, height: 956, ratio: 3},

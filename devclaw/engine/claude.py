@@ -53,7 +53,7 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from . import EngineEvent, EngineRequest, EngineResult
 from . import practices as _practices
@@ -650,7 +650,7 @@ def _add_usage(total: Optional[dict], usage: Optional[dict]) -> Optional[dict]:
     """Sum the result frames' usage blocks into the store's four columns."""
     if not usage:
         return total
-    out = dict(total or {k: 0 for k, _ in _USAGE_KEYS}, source="result")
+    out: dict[str, Any] = dict(total or {k: 0 for k, _ in _USAGE_KEYS}, source="result")
     for col, key in _USAGE_KEYS:
         v = usage.get(key)
         if isinstance(v, (int, float)) and not isinstance(v, bool):
