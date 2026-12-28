@@ -54,7 +54,7 @@ reasoning (planning, writing, reviewing). The design is in
 |---|---|
 | **939 commits, 859 merged pull requests** | May to December 2026, 31 releases |
 | **16 pull requests merged with only the agent's own commits** | 10 in devclaw, 6 in finance-sentry, all from the engine before the re-cut. [The list](./docs/case-study.md#delivered-prs) |
-| **32 of 34 decided goals merged** | 30-day scorecard of 2026-09-05. Only goals that reached a decision count |
+| **32 of 34 decided pull requests merged** | 30-day scorecard of 2026-09-05. Only pull requests that reached a decision count |
 | **17,022 to under 1,500 lines** | The goal layer, rebuilt from an empty package. A test fails the build above 1,500 lines |
 | **751 tests** | They run on a deterministic stub engine, with no model and no token |
 | **No API key** | It runs on a Claude subscription. A stray key is stripped at every spawn |
@@ -84,7 +84,7 @@ The full record, failures included: [case study](./docs/case-study.md) and
 **Proved.**
 
 - 16 pull requests written only by the agent merged across two repositories.
-- 32 of 34 decided goals merged in the September scorecard.
+- 32 of 34 decided pull requests merged in the September scorecard.
 - Two unattended merges with the final engine in November 2026
   ([#1012](https://github.com/lifekit-hq/devclaw/pull/1012),
   [#1014](https://github.com/lifekit-hq/devclaw/pull/1014)).

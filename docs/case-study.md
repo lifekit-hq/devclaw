@@ -75,11 +75,12 @@ passes all three checks below. All three can be read from GitHub alone.
 | finance-sentry | [#601](https://github.com/lifekit-hq/finance-sentry/pull/601) | 2026-09-07 | refactor(553): one ordered categorization ladder on every ingest path | 2 | +1448 / −89 |
 | finance-sentry | [#588](https://github.com/lifekit-hq/finance-sentry/pull/588) | 2026-09-08 | feat(research): re-probe retired news sources so retirement is not… | 1 | +725 / −61 |
 
-**How this was counted.** These are 16 of the 48 merged PRs that pass checks 1
-and 2 (22 in devclaw, 26 in finance-sentry). The other 32 have at least one
+**How this was counted.** These are 16 of the 42 merged PRs that pass checks 1
+and 2 (22 in devclaw, 20 in finance-sentry, recounted 2026-12-28; the first count
+was 26 in finance-sentry). The other 26 have at least one
 commit under a human identity. That commit was either a hand fix or a worker
 commit made before the worker had its own git identity. The record cannot tell
-the two apart, so none of the 32 are counted. To reproduce the list:
+the two apart, so none of the 26 are counted. To reproduce the list:
 
 ```bash
 gh pr list -R lifekit-hq/<repo> --state merged --label devclaw --limit 100 \
