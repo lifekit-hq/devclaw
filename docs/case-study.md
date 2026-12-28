@@ -1,8 +1,8 @@
 # devclaw: case study and evidence
 
 What devclaw is, what it delivered, what failed, and what it costs to run.
-Every claim links to a record in a public repository. Written 2026-10-21, after
-the re-cut ([#961](https://github.com/lifekit-hq/devclaw/issues/961), [#964](https://github.com/lifekit-hq/devclaw/issues/964), [#965](https://github.com/lifekit-hq/devclaw/issues/965)) landed on `main`.
+Every claim links to a record in a public repository. Archived December 2026,
+read-only since. Written 2026-10-21, after the re-cut ([#961](https://github.com/lifekit-hq/devclaw/issues/961), [#964](https://github.com/lifekit-hq/devclaw/issues/964), [#965](https://github.com/lifekit-hq/devclaw/issues/965)) landed on `main`.
 
 ## What makes it distinct
 

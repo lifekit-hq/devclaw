@@ -35,7 +35,8 @@ what it implies.
 The plan is [#1082](https://github.com/lifekit-hq/devclaw/issues/1082): a
 planning stage that files a graph of sub-issues, four lint checks before any
 sub-issue is built, one approval per goal, and a scorecard against firstmate.
-The repo is not archived; the head-to-head decides whether it stays.
+The head-to-head never ran. The repository is archived (December 2026) and
+the work moved to a maintained multi-agent tool.
 
 ## What we claim now
 
