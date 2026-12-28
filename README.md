@@ -52,7 +52,7 @@ reasoning (planning, writing, reviewing). The design is in
 
 | | |
 |---|---|
-| **939 commits, 859 merged pull requests** | May to December 2026, 31 releases |
+| **942 commits, 862 merged pull requests** | May to December 2026, 31 releases. Counts include this rewrite, the last change merged |
 | **16 pull requests merged with only the agent's own commits** | 10 in devclaw, 6 in finance-sentry, all from the engine before the re-cut. [The list](./docs/case-study.md#delivered-prs) |
 | **32 of 34 decided pull requests merged** | 30-day scorecard of 2026-09-05. Only pull requests that reached a decision count |
 | **17,022 to under 1,500 lines** | The goal layer, rebuilt from an empty package. A test fails the build above 1,500 lines |
