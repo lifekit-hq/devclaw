@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 750 330" width="750" height="330" font-family="sans-serif" font-size="13">
-<rect width="750" height="330" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 750 350" width="750" height="350" font-family="sans-serif" font-size="13">
+<rect width="750" height="350" fill="#ffffff"/>
 <text x="20" y="28" font-size="15" font-weight="bold" fill="#1f2328">The five seeded-bug fixes, 2026-11-17 (UTC), from the pull request records</text>
 <line x1="150" y1="48" x2="150" y2="262" stroke="#d0d7de"/><text x="150" y="282" text-anchor="middle" fill="#57606a">20:40</text>
 <line x1="240" y1="48" x2="240" y2="262" stroke="#d0d7de"/><text x="240" y="282" text-anchor="middle" fill="#57606a">20:50</text>
@@ -29,5 +29,5 @@
 <circle cx="624.2" cy="243" r="5" fill="#0969da"/><circle cx="653.0" cy="243" r="5" fill="#1a7f37"/>
 <text x="612" y="247" text-anchor="end" fill="#1f2328">merged 3 s after the verdict</text>
 <circle cx="150" cy="306" r="5" fill="#0969da"/><text x="162" y="310" fill="#1f2328">agent commit (one commit each, no human commits)</text>
-<circle cx="520" cy="306" r="5" fill="#1a7f37"/><text x="532" y="310" fill="#1f2328">done-gate verdict: achieved</text>
+<circle cx="150" cy="326" r="5" fill="#1a7f37"/><text x="162" y="330" fill="#1f2328">done-gate verdict: achieved</text>
 </svg>
