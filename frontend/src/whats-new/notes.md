@@ -1,5 +1,9 @@
 <!-- Plain notes for the "What's new" sheet, read by lifekit-whats-new. -->
 
+## 0.11.0
+
+- The console has the Warm look: a paper-toned page, white cards and a serif for headings. Settings > Appearance offers Warm and Calm; a device that chose Carbon now opens on Warm.
+
 ## 0.10.0
 
 - The console has the Lifekit look by default. Settings > Appearance has a Design choice to switch to Carbon, kept on this device.

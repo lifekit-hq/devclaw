@@ -9,8 +9,8 @@
       content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"
     />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#f3f5f6" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0c1113" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#faf9f5" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#262624" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="favicon.ico" sizes="32x32" />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
@@ -129,12 +129,13 @@
   root.setAttribute('data-theme', theme);
   try {
     var preset = localStorage.getItem('cmn-preset');
-    if (preset === 'lifekit') root.removeAttribute('data-preset');
+    if (preset === 'linear') preset = 'calm';
+    if (preset === 'warm') root.removeAttribute('data-preset');
     else if (preset && /^[a-z][a-z0-9-]*$/.test(preset)) root.setAttribute('data-preset', preset);
   } catch (e) {}
   try {
     var seed = JSON.parse(localStorage.getItem('cmn-theme-seed'));
-    if (!seed || seed.v !== 1 || !seed.css) return;
+    if (!seed || seed.v !== 2 || !seed.css) return;
     var more = window.matchMedia('(prefers-contrast: more)').matches;
     var tokens = seed.css[more ? theme + '-more' : theme] || {};
     for (var name in tokens) {

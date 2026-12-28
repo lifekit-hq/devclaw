@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.11.0",
+      "date": null,
+      "notes": [
+        {
+          "text": "The console has the Warm look: a paper-toned page, white cards and a serif for headings. Settings > Appearance offers Warm and Calm; a device that chose Carbon now opens on Warm.",
+          "owner": false
+        }
+      ],
+      "changes": []
+    },
+    {
       "version": "0.10.0",
       "date": null,
       "notes": [

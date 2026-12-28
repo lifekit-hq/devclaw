@@ -28,7 +28,7 @@ export const appConfig: ApplicationConfig = {
     // written through to /api/me/preferences, and a failed save toasts. The account's preferences
     // load at start (the gate only serves the console to a signed-in user), so the server's
     // appearance wins over the device cache; a failed load leaves the cache in charge. The design
-    // presets (Lifekit by default, Carbon, Linear) come with it.
+    // presets (Warm by default, and Calm) come with it.
     provideAccountAppearance(),
     // The signed-in user comes from the sign-in gate in front of the console (oauth2-proxy), which
     // answers /oauth2/userinfo on this same origin. Sign out ends the gate's session and lands back
