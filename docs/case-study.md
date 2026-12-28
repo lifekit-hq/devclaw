@@ -21,7 +21,7 @@ mechanics are in [`architecture.md`](./architecture.md#the-done-gate).
 
 ## The console
 
-Captured on 2026-10-21 from the hosted demo,
+Captured on 2026-12-28 (the console's Warm look) from the hosted demo,
 [lifekit-hq.github.io/devclaw](https://lifekit-hq.github.io/devclaw/) ([#963](https://github.com/lifekit-hq/devclaw/issues/963)),
 at 1280×800. The demo runs on invented fixture data and sends nothing.
 
